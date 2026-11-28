@@ -70,6 +70,7 @@ static std::vector<void*> RenderersUnder(void* t) {                  // every Re
   std::vector<void*> out; CollectRenderers(t, 0, out); return out;
 }
 // The same, leaving out the subtrees whose transform name starts with one of `keep` (model_keep); *kept counts them.
+static std::unordered_set<void*> g_forcedOff;                          // native renderers a gun model hid (forceRenderingOff)
 static void CollectRenderersExcept(void* t, int depth, const std::vector<std::string>& keep, std::vector<void*>& out, int* kept) {
   if (!t || depth > 16) return;
   if (depth > 0 && !keep.empty()) {
@@ -78,8 +79,8 @@ static void CollectRenderersExcept(void* t, int depth, const std::vector<std::st
   }
   void* r = Invoke(g_mapi.getComponent, t, (void**)&g_mapi.rendererType);
   if (r) out.push_back(r);
-  int n = Unbox32(Invoke(g_mapi.childCount, t));
-  for (int i = 0; i < n && i < 128; i++) { void* a[1] = { &i }; CollectRenderersExcept(Invoke(g_mapi.getChild, t, a), depth + 1, keep, out, kept); }
+  int n = Unbox32(Invoke(g_mapi.childCount, t));                     // a gun slot's parent holds 200+ added mounts: no low cap
+  for (int i = 0; i < n && i < 2048; i++) { void* a[1] = { &i }; CollectRenderersExcept(Invoke(g_mapi.getChild, t, a), depth + 1, keep, out, kept); }
 }
 static bool IsMeshRenderer(void* r) { const char* c = il2cpp_class_get_name(il2cpp_object_get_class(r)); return !strcmp(c, "MeshRenderer") || !strcmp(c, "SkinnedMeshRenderer"); }
 static std::string MaterialInfo(void* r) {
@@ -248,6 +249,7 @@ static void ApplyModel(void* mount, const Item& it) {
     if (!IsMeshRenderer(r)) continue;
     if (void* m = Invoke(g_mapi.getMat, r)) matUse[m]++;
     bool off = true; void* a[1] = { &off }; Invoke(g_mapi.forceOff, r, a); hidden++;
+    g_forcedOff.insert(*(void**)((char*)r + 0x10));                    // the native object (m_CachedPtr): managed wrappers get collected and remade; the boat copy reads this
   }
   void* gunMat = nullptr; int best = 0;
   for (auto& mu : matUse) if (mu.second > best) { best = mu.second; gunMat = mu.first; }

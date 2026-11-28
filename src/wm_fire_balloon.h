@@ -96,15 +96,18 @@ static void FireMissionBattleOver() {
 
 // ---- Up, Up and Away: direct hits swell an enemy ship like a balloon; after N it lifts off, then pops ------------------
 // The hits come from the hitFlash hook (GfxBefore, direct hits of the player's own shells on ships). Each puff scales the
-// ship's localScale by 1.08 (to 1.5x); the first balloon a battle logs how a live rescaled ship floats. Lift is an upward
-// AddForce(VelocityChange) of 1.15 g x dt while vertical speed is under 6 m/s; it pops after 12 s of lift or 60 m up.
+// ship's localScale by 1.12 (to 1.8x); the first balloon a battle logs how a live rescaled ship floats. Lift is an upward
+// AddForce(VelocityChange) of 2.5 g x dt while vertical speed is under 12 m/s; it pops after 12 s of lift or 60 m up.
 // The size goes back on every path (pop, death, repool, battle end, fault); Elite-resized ships are left to RestoreAllShips,
 // which runs first at battle end. Host only in co-op.
 struct Balloon { void* ship; void* h; void* mount; V3 scale0; int puffs; float factor, lastPuff, y0, yPuff, top, tLift, tPop, lastT, nextLog; bool lifting, popped, elite, loud, pushed; void* fb; std::string who; };
 static std::vector<Balloon> g_balloons;
 static std::unordered_set<void*> g_balloonDone;                       // popped this battle: never pumped up again
 static int g_balloonLogs = 0, g_balloonLoud = 0;                      // per battle: first 3 lift-offs/pops in full; samples for the first balloon
-static const float kUpPuff = 1.08f, kUpMax = 1.5f, kUpGap = 0.4f, kUpLiftG = 1.15f, kUpVyCap = 6, kUpSecs = 12, kUpHeight = 60, kUpDamage = 400, kUpRadius = 15;
+// 11-28 buff: the gun's own bullets sank most boats before puff 5 and shot the few lifted ones down at 2-9 m, so its hits
+// are weak on a swelling ship and harmless on a lifted one, the swell is bigger, the climb faster and the pop finishes it.
+static const float kUpPuff = 1.12f, kUpMax = 1.8f, kUpGap = 0.4f, kUpLiftG = 2.5f, kUpVyCap = 12, kUpSecs = 12, kUpHeight = 60, kUpDamage = 1200, kUpRadius = 15;
+static const float kUpSwellDmg = 0.25f;                               // the gun's own damage on a ship it is pumping up (0 once lifted)
 static void *g_upVel = nullptr, *g_upGrav = nullptr, *g_upFbReg = nullptr; static int g_upFbEnt = -1, g_upFbIn = -1;
 static void BalloonLookups() {
   static bool tried = false; if (tried) return; tried = true;
@@ -169,6 +172,15 @@ static void BalloonHit(void* mount, void* ship) {
     else DLog("up, up and away: '%s' %s lifts off", st.name.c_str(), b->who.c_str());
     ShowMessage(Colored("Up, up and away: " + b->who, "#ff5fc8"));
   }
+}
+// The pumping gun's damage on its own balloon: weak while it swells, none once it lifts (the pop does the killing).
+static float BalloonDamageScale(void* mount, void* ship) {
+  for (const Balloon& b : g_balloons)
+    if (b.ship == ship && b.mount == mount && !b.popped) {
+      UnuStats& st = StatsOf(mount); (b.lifting ? st.upSpared : st.upSoftened)++;
+      return b.lifting ? 0.0f : kUpSwellDmg;
+    }
+  return 1.0f;
 }
 static void SafeBalloonHit(void* mount, void* ship) {
   if (g_unuFaults < 0) return;
@@ -249,8 +261,8 @@ static void SafeBalloonRestoreAll() { __try { BalloonRestoreAll(false); } __exce
 static void BalloonBattleOver() {
   for (auto& e : g_unuStats) {                                       // always logged, like the gulls
     const UnuStats& s = e.second; if (s.cfg.upup <= 0 || !s.upHits) continue;
-    Log("up, up and away, last battle: '%s' %d direct hits on ships, %d puffs, %d ships lifted off, %d popped, %d sunk while swollen, %d left while swollen, best %.0f m up",
-        s.name.c_str(), s.upHits, s.upPuffs, s.upLifts, s.upPops, s.upDowned, s.upLost, s.upBest);
+    Log("up, up and away, last battle: '%s' %d direct hits on ships, %d puffs, %d ships lifted off, %d popped, %d sunk while swollen, %d left while swollen, best %.0f m up; %d hits softened to %.0f%% while swelling, %d spared in the air",
+        s.name.c_str(), s.upHits, s.upPuffs, s.upLifts, s.upPops, s.upDowned, s.upLost, s.upBest, s.upSoftened, kUpSwellDmg * 100, s.upSpared);
   }
   if (!g_balloons.empty()) Log("up, up and away: %d swollen ships put back to size at the battle change", (int)g_balloons.size());
   BalloonRestoreAll(true);
@@ -289,6 +301,8 @@ static float GfxBefore(void* self, bool direct, char* crsp, float dmg, HitCtx* c
   if (direct && KindOf(ce).surface) SafeFireMissionHit(mount, ce);     // one call per shell that hits (blasts never count)
   if (direct && KindOf(ce).ship) SafeBalloonHit(mount, ce);
   bool ship = KindOf(ce).ship;
+  float pump = ship && !g_balloons.empty() ? BalloonDamageScale(mount, ce) : 1.0f;
+  if (pump == 0) return 0;
   const GunFx& gx = GfxOf(mount);
   float f = 1.0f;
   if (ship && !g_marks.empty()) {                                      // Marking: every gun of the player's on a marked ship
@@ -340,7 +354,7 @@ static float GfxBefore(void* self, bool direct, char* crsp, float dmg, HitCtx* c
       ctx->hpBefore = *(float*)((char*)self + g_oHpHp); ctx->client = *(bool*)((char*)self + g_oHpClient);
     }
   }
-  return dmg * f;
+  return dmg * f * pump;
 }
 static bool AllVitalDown(void* ce) {
   void* hull = g_oCeHull >= 0 ? *(void**)((char*)ce + g_oCeHull) : nullptr; if (!hull) return false;
