@@ -1,4 +1,4 @@
-# Boat Crew Weapon Mod 0.9.11
+# Boat Crew Weapon Mod 0.9.12
 
 **Random gun loot, new WW2 guns, tougher enemies and a crew with a story.**
 
@@ -328,7 +328,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   Gunmetal crates; better crates give better guns. Crates also drop sometimes. Opening one plays a three-reel slot
   machine.
 - **Thirteen more turret guns.** The PT boat's turret slots (Left and Right Turret) only had four guns, so the mod adds thirteen
-  more from the period (the Breda to the DShK are new in 0.9.7 and only minimally tested, the Flak 30 and Solothurn are new in 0.9.12 and untested), each with its own model built from the game's own parts and paint. They are always in the
+  more from the period (the Breda to the DShK are new in 0.9.7 and only minimally tested, the Flak 30 and Solothurn are new in 0.9.12 and only lightly tested), each with its own model built from the game's own parts and paint. They are always in the
   turret slot's gun list, like the stock guns, and never wear out:
 
   | Gun | RP | Next to | How it plays |
@@ -473,7 +473,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 
 ## Changes
 
-- **0.9.12 (in progress, not released):**
+- **0.9.12, Flak 30 and Solothurn:**
   - **Two new turret guns** on the Oerlikon: the **2 cm Flak 30** (the S-boats' naval C/30, the
     Flak 38's cheaper, slower parent) and the **Solothurn S-18/100** (a 20 mm anti-tank rifle on a pintle: few shots, hard
     hits, long reach). Also as loot, each with its own Unique: Schnellboot and Toldi.
@@ -483,6 +483,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
     circles). A few can still show: see [Known issues](#known-issues).
   - **Fix:** the Longer Tom's crew could not always reach the left seat on a narrow bow: its enlarged gun also enlarged
     the patch of deck the crew may not walk on.
+  - **Co-op:** 0.9.12 does not sync with 0.9.11, so everyone needs 0.9.12.
 
 - **0.9.11, faster loads and fixes:**
   - **Slow save loads fixed:** at every launch the game writes about 255 reference files to `Definitions\Dump`,

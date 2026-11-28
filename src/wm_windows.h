@@ -359,11 +359,12 @@ static void OptionsWindow(int type, Vec2 mouse) {
 
 // What's New: the README's change lists, shortened, newest first. Keep the secret tier out of it, as out of the README.
 static const char* kChangelog =
-  "## 0.9.12 - In progress\n"
+  "## 0.9.12 - Flak 30 and Solothurn\n"
   "- Two new turret guns on the Oerlikon: the 2 cm Flak 30 (the S-boats' naval C/30, cheaper and slower than the Flak 38) and the Solothurn S-18/100 (a 20 mm anti-tank rifle on a pintle: few shots, hard hits, long reach). Also as loot, each with its own Unique: Schnellboot and Toldi.\n"
   "- Blacker Bombard: its bomb now reaches about 1.5 km, so the automated one fires, and the Homing effect no longer rolls on it.\n"
   "- Newsreel: the camera no longer films most of the game's overlays (ammo and gun icons, reticles, selection circles). A few, such as the mortar aim circle, can still show.\n"
-  "- Fix: the Longer Tom's crew could not always reach the left seat on a narrow bow.\n\n"
+  "- Fix: the Longer Tom's crew could not always reach the left seat on a narrow bow.\n"
+  "- Co-op: 0.9.12 does not sync with 0.9.11, so everyone needs 0.9.12.\n\n"
   "## 0.9.11 - Faster loads and fixes\n"
   "- Slow save loads fixed: at every launch the game writes about 255 reference files, and a save loaded in the first minute or two could sit on a black screen for over a minute while they were written. The mod skips those files, so saves load in seconds.\n"
   "- Newsreel: deck shots of your gunners can now look past the gunner's own gun.\n"
