@@ -89,10 +89,28 @@ static void ApplyCrewOffset(void* mount, const Item& it) {
     V3 p = { o.x + (at[i].x - o.x) * k + w.x, o.y + (at[i].y - o.y) * k + w.y, o.z + (at[i].z - o.z) * k + w.z };
     void* a[1] = { &p }; Invoke(setPos, ts[i].second, a);
   }
+  // The mount's 'Nav' children carry carving NavMeshObstacles (the 3-inch: a capsule r0.75 at the origin). Scaled 2.5x it
+  // cut a 3.75 m hole in the deck nav mesh, so on a narrow bow (PC-461) a seat had no deck left to walk to.
+  int navs = 0;
+  if (unscale) {
+    static void *childCount = nullptr, *getChild = nullptr;
+    if (!childCount) { void* tr = FindClass("UnityEngine", "Transform"); childCount = tr ? FindMethod(tr, "get_childCount", 0) : nullptr; getChild = tr ? FindMethod(tr, "GetChild", 1) : nullptr; }
+    void* cr = childCount && getChild ? Invoke(childCount, mt) : nullptr;
+    int nc = cr ? *(int*)((char*)cr + 0x10) : 0;
+    for (int i = 0; i < nc && i < 64; i++) {
+      void* a[1] = { &i }; void* ch = Invoke(getChild, mt, a);
+      if (!ch || NameOf(ch).rfind("Nav", 0) != 0) continue;
+      V3 ls = GetV3(m_getLocalScale, ch); ls.x *= k; ls.y *= k; ls.z *= k;
+      V3 lp = GetV3(m_getLocalPos, ch); lp.x *= k; lp.y *= k; lp.z *= k;
+      void* a1[1] = { &ls }; Invoke(m_setLocalScale, ch, a1);
+      void* a2[1] = { &lp }; Invoke(m_setLocalPos, ch, a2);
+      navs++;
+    }
+  }
   static std::set<std::string> told;                                   // once per gun: every boat build moves them again
   if (told.insert(it.name).second)
-    Log("  '%s': crew_offset (%.2f, %.2f, %.2f) m%s applied to %d seats/hand targets (%d outside the copy left alone)", it.name.c_str(), off.x, off.y, off.z,
-        unscale ? ", seats kept at the stock gun's spots (gun drawn bigger)" : "", (int)ts.size(), outside);
+    Log("  '%s': crew_offset (%.2f, %.2f, %.2f) m%s applied to %d seats/hand targets (%d outside the copy left alone), %d nav obstacles shrunk back", it.name.c_str(), off.x, off.y, off.z,
+        unscale ? ", seats kept at the stock gun's spots (gun drawn bigger)" : "", (int)ts.size(), outside, navs);
 }
 // pivot_offset=x,y,z (fx pivotOffsetX/Y/Z): moves GunMount.pivotPoint, the transform that elevates, on this mount copy,
 // metres in the mount's own frame; the barrels, shoot points and the model's turret/barrel/yaw parts move with it.

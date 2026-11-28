@@ -332,7 +332,11 @@ static void NrCapture(V3 cam, V3 look, int delay, float fov, V3 up = { 0, 1, 0 }
   void* mc = Invoke(a.camMain, nullptr);                               // follow the game's view distance and layers
   if (mc) { void* fr = Invoke(a.getFar, mc); void* mk = Invoke(a.getMask, mc);
             if (fr) { float f = *(float*)((char*)fr + 0x10); void* fa[1] = { &f }; Invoke(a.setFar, g_nrCam, fa); }
-            if (mk) { int m = *(int*)((char*)mk + 0x10); void* ma[1] = { &m }; Invoke(a.setMask, g_nrCam, ma); } }
+            // minus the overlay-only layers (read from data.unity3d 11-28): 5 UI (world-space icons, ammo bars, reticles),
+            // 6 markers, 7 selection/critical circles, 10 radar displays and area circles. Overlays on layer 0 (mortar
+            // 'Targeting Circle') still show: hiding those needs per-object work.
+            if (mk) { int m = *(int*)((char*)mk + 0x10) & ~((1 << 5) | (1 << 6) | (1 << 7) | (1 << 10)); void* ma[1] = { &m }; Invoke(a.setMask, g_nrCam, ma);
+                      static int told = -1; if (told != m) { told = m; Log("newsreel: camera layers 0x%08X (the game camera's 0x%08X minus the overlay layers 5, 6, 7, 10)", m, *(int*)((char*)mk + 0x10)); } } }
   Invoke(a.render, g_nrCam);
   void* prev = Invoke(a.rtGetActive, nullptr); void* sa[1] = { g_nrRt }; Invoke(a.rtSetActive, nullptr, sa);
   float r[4] = { 0, 0, (float)kNrW, (float)kNrH }; int z = 0; void* ra[3] = { r, &z, &z }; Invoke(a.readPx, g_nrTex, ra);

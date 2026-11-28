@@ -385,7 +385,17 @@ static const char* kTurretGuns =
   "[item]\nname=Twin DShK\nfamily=Tub Turret\nbase=M2 Browning\nprice=2000\nmodel=twin_dshk\nmodel_keep=Mount,Bullets\nsound_from=12.7 mm MG AIR (JAP)\n"
   "description=Soviet twin DShK 12.7 mm, as on the Soviet Navy's patrol and torpedo boats. Cheaper than the M2 and each round hits a little harder, but its short belts mean frequent reloads, and it is less accurate.\n"
   "set.MagSize=30\nset.reloadCooldown=1.6\nset.Accuracy=84\n"
-  "proj.mul.BaseDamage=1.1\nproj.mul.SplashDamageBase=1.1\nproj.mul.MuzzleVelocity=0.95\nproj.mul.MuzzleVelocityRealistic=0.95\n";
+  "proj.mul.BaseDamage=1.1\nproj.mul.SplashDamageBase=1.1\nproj.mul.MuzzleVelocity=0.95\nproj.mul.MuzzleVelocityRealistic=0.95\n\n"
+  // 2026-11-28 (models from tools/sg3_tub.py): Flak 30 280 rpm cyclic, 20-round box, ~900 m/s; S-18/100 semi-automatic,
+  // 10-round box, 735 m/s APHE-T. Both keep the Oerlikon's sound.
+  "[item]\nname=2 cm Flak 30\nfamily=Tub Turret\nbase=20 mm Oerlikon\nprice=3000\nmodel=flak30\nmodel_keep=Mount,Mount3_Holder,ArmRest\n"
+  "description=German 2 cm Flak 30, the Flak 38's parent; as the naval C/30 it armed the Kriegsmarine's S-boats. Cheap, but its slow action fires about two thirds as fast as the Oerlikon from 20-round boxes. Its faster shells fly flat, land true and reach further.\n"
+  "mul.roundsPerMinute=0.65\nmul.shotCooldown=1.54\nset.MagSize=20\nset.reloadCooldown=3\nset.Accuracy=93\nset.engagementDistance=1300\nset.burstNumberOfShots=8\n"
+  "proj.mul.MuzzleVelocity=1.08\nproj.mul.MuzzleVelocityRealistic=1.08\nproj.mul.FrameLifeTime=1.1\n\n"
+  "[item]\nname=Solothurn S-18/100\nfamily=Tub Turret\nbase=20 mm Oerlikon\nprice=2200\nmodel=solothurn_s18\nmodel_keep=Mount,Mount3_Holder\n"
+  "description=Swiss Solothurn S-18/100 20 mm anti-tank rifle on a pintle; Hungary's licence copy armed the Toldi light tank. Semi-automatic from 10-round boxes, so it fires a fraction of the Oerlikon's shells with little blast, but each armour-piercing round hits two and a half times as hard, lands truer than any other turret gun and reaches further than any other 20 mm.\n"
+  "mul.roundsPerMinute=0.28\nmul.shotCooldown=3.57\nset.MagSize=10\nset.MaxAmmo=40\nset.ammoPerFill=10\nset.reloadCooldown=2.5\nset.Accuracy=98\nset.engagementDistance=1500\nset.burstNumberOfShots=0\nset.burstCooldown=0\n"
+  "proj.mul.BaseDamage=2.5\nproj.mul.SplashDamageBase=0.5\nproj.mul.MuzzleVelocity=0.88\nproj.mul.MuzzleVelocityRealistic=0.88\nproj.mul.FrameLifeTime=1.45\n";
 static bool g_turretGuns = true;                                    // drops.ini turret_guns: 0 hides them (positions kept)
 
 // ---- side-grades for the other slots ----
@@ -525,10 +535,10 @@ static const char* kSideGrades =
   "description=Captured Japanese Type 1 47 mm anti-tank gun, built after Nomonhan showed the 37 mm too weak, and Japan's main gun against the M4 tank. A faster shell that strikes harder than the 37 mm's, but with a smaller burst and a slower reload.\n"
   "mul.price=1.15\nset.reloadCooldown=3.5\n"
   "proj.mul.BaseDamage=1.35\nproj.mul.SplashDamageBase=0.85\nproj.mul.MuzzleVelocity=1.05\nproj.mul.MuzzleVelocityRealistic=1.04\n\n"
-  "[item]\nname=Blacker Bombard\nfamily=Utility Weapon\nbase=M3 37 mm AT\nmodel=blacker_bombard\nmodel_keep=Stand,Crank\nsound_from=90 mm Jap Mortar\n"
-  "description=British Blacker Bombard, the Home Guard's spigot mortar that led to the Hedgehog. Its 20 lb bomb hits far harder than a 37 mm shell with a bigger blast, but it flies slowly in a high arc, cannot reach far, scatters more and is slow to reload.\n"
+  "[item]\nname=Blacker Bombard\nfamily=Utility Weapon\nbase=M3 37 mm AT\nmodel=blacker_bombard\nmodel_keep=Stand,Crank\nsound_from=90 mm Jap Mortar\nelevation=-5,45\n"   // the 37 mm AT mount stops at 7.5 deg up, far too flat for a lobbed bomb; at 45 deg the 120 m/s bomb reaches ~1470 m (v^2/g), where battles are fought
+  "description=British Blacker Bombard, the Home Guard's spigot mortar that led to the Hedgehog. Its 20 lb bomb hits far harder than a 37 mm shell with a bigger blast, but it flies slowly in a high arc, reaches only about 1.5 km, scatters more and is slow to reload.\n"
   "mul.price=0.7\nset.reloadCooldown=5.4\nset.Accuracy=80\n"
-  "proj.mul.BaseDamage=1.8\nproj.mul.SplashDamageBase=1.5\nproj.mul.SplashDamageRange=1.5\nproj.mul.MuzzleVelocity=0.07\nproj.mul.MuzzleVelocityRealistic=0.1\nproj.mul.FrameLifeTime=4\nproj.mul.projectileWidth=2\n\n"
+  "proj.mul.BaseDamage=1.8\nproj.mul.SplashDamageBase=1.5\nproj.mul.SplashDamageRange=1.5\nproj.mul.MuzzleVelocity=0.1\nproj.mul.MuzzleVelocityRealistic=0.15\nproj.mul.FrameLifeTime=6\nproj.mul.projectileWidth=2\n\n"
   "[item]\nname=380mm RW 61\nfamily=Utility Weapon\nbase=M1A1 75 mm Howitzer\nmodel=sturmtiger_38cm\nmodel_keep=Stand,pack_howitzer_75mm_carriage,Crank\nsound_from=US Superheavy Artillery\n"
   "description=The 38 cm RW 61 rocket mortar of the German Sturmtiger, firing a huge rocket-assisted shell: it crawls out of the barrel, then its rocket fires and it speeds away. One enormous shell with a colossal blast, then a very long reload; ruinously expensive, only two carried, ten ammo crates make one round, and do not fire it at anything close.\n"
   "mul.price=3\nset.MagSize=1\nset.MaxAmmo=1\nset.ammoPerFill=1\nset.reloadCooldown=60\nset.Accuracy=88\ncrates_per_round=10\n"

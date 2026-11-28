@@ -89,6 +89,7 @@ static void DLog(const char* fmt, ...) {
 #include "wm_crates.h"
 #include "wm_windows.h"
 #include "wm_crew_files.h"
+#include "wm_boat_clone.h"                                           // TEST: drops.ini test_clone_boat swaps a player boat for a runtime copy
 #include "wm_gui_host.h"
 #include "wm_tracers.h"
 #include "wm_auto_utility.h"

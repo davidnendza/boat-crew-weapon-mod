@@ -12,7 +12,7 @@
 //   magnet=V     a hit pulls the enemy ship toward you by V m/s
 //   homerun=H    a ship the gun kills is thrown about H m (+-14%) into the air with a spin (HomeRunLaunch)
 //   firemission=N every Nth direct hit marks the target with smoke; 4 s later a barrage of 6 splashes walks across it
-//   upup=N       direct hits swell a ship 1.08x each (to 1.5x); after N it lifts off, then pops (BalloonHit / BalloonTick)
+//   upup=N       direct hits swell a ship 1.12x each (to 1.8x); after N it lifts off, then pops (BalloonHit / BalloonTick)
 //   bigbrother=N every Nth shot a full-size friendly Fletcher comes as a call-in for 45 s (one at a time; BigBrotherCall)
 // Spawning uses the path the game's own console command takes (SpawnEntityCommand.Spawn, verified in the disassembly):
 // EntitySpawn.spawnFrom(pos, euler, spawner null, prefab, GameManager.instance.entityPooler), prefab from the pooler's
@@ -287,7 +287,7 @@ struct UnuStats {
   int sparks = 0, bursts = 0, magnetPulls = 0;
   int homeRuns = 0, homeLanded = 0, homeSkipped = 0; float homeBest = 0;   // Home Run
   int fmHits = 0, fmCount = 0, fmCalled = 0, fmCooling = 0, fmSmoke = 0, fmBarrages = 0, fmShells = 0, fmNotQueued = 0, fmKills = 0, fmClient = 0;   // Fire Mission
-  int upHits = 0, upPuffs = 0, upLifts = 0, upPops = 0, upDowned = 0, upLost = 0, upClient = 0; float upBest = 0;   // Up, Up and Away
+  int upHits = 0, upPuffs = 0, upLifts = 0, upPops = 0, upDowned = 0, upLost = 0, upClient = 0, upSoftened = 0, upSpared = 0; float upBest = 0;   // Up, Up and Away
   int bbCallin = 0, bbFallback = 0; float bbDamage = 0;                // Big Brother: how each destroyer came, hull HP it lost
   DWORD sparkAt = 0; V3 sparkPos{};
 };

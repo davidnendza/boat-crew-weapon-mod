@@ -40,7 +40,7 @@ static void MigrateDrops(const std::string& path) {
   // migrated=N in [drops] records the numbered updates this file has had, so each applies once: a player who sets a
   // value back to an old default, or deletes an added line, keeps it. Entries with since=0 match
   // only text that is still exactly old and are safe to run every launch.
-  const int kMigrations = 25;
+  const int kMigrations = 26;
   int done = 0;
   { size_t mp = text.find(nl + "migrated="); if (mp != std::string::npos) done = atoi(text.c_str() + mp + nl.size() + 9); }
   for (const AffixLineUpdate& u : kAffixLineUpdates) {
@@ -481,6 +481,7 @@ static bool g_storiesOn = true, g_lettersOn = true;
 static bool g_newsreelOn = true;                                     // drops.ini newsreel: the battle film (newsreel.h), switched while playing
 static int g_newsreelKeep = 10;                                      // drops.ini newsreel_keep: GIFs kept, oldest deleted (0 = all)
 static bool g_killMarks = true;                                      // drops.ini kill_marks: 0 hides the hull tallies (wm_kill_marks.h), kills still count
+static std::string g_cloneWanted;                                    // drops.ini test_clone_boat (wm_boat_clone.h), TEST only
 static bool CrewVisKey(const std::string& k, const std::string& v) {
   if (k == "crew_talk") g_talkOn = atoi(v.c_str()) != 0;
   else if (k == "crew_stories") g_storiesOn = atoi(v.c_str()) != 0;
@@ -493,6 +494,7 @@ static bool CrewVisKey(const std::string& k, const std::string& v) {
   else if (k == "effect_streaks") g_streaksOn = atoi(v.c_str()) != 0;
   else if (k == "crew_marker") g_crewMarker = atoi(v.c_str()) != 0;
   else if (k == "crew_aim_line") g_crewLine = atoi(v.c_str()) != 0;
+  else if (k == "test_clone_boat") g_cloneWanted = v;                  // TEST only, not written to drops.ini by the mod
   else return false;
   return true;
 }

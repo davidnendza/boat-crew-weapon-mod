@@ -16,7 +16,7 @@ models, Rare and Elite enemy ships, and a crew that remembers its battles.
 
 - **Found guns:** 1 to 3 random effects each (Homing, Chaining, Flak, Deadeye, Skipping, Drum and over 20 more), colored tracers by rarity.
 - **Uniques:** named guns with fixed powers, one for nearly every gun, such as Hornet's Nest, The Ferryman and The Metronome.
-- **Eleven more turret guns:** Twin Vickers K, Twin Type 93, 2 cm Flak 38, M4 Barge Buster, Twin DShK and more, each with its own model.
+- **Thirteen more turret guns:** Twin Vickers K, Twin Type 93, 2 cm Flak 38, M4 Barge Buster, Twin DShK and more, each with its own model.
 - **Forty-six side-grades:** the 8.8 cm Flak 36, Pom-pom, Chicago Piano, T-34 turret, Katyushas, Boys AT rifle, the Long Lance torpedo and more.
 - **Found torpedoes:** Seeking, Swift or Dolphin-leaping torpedoes, plus Uniques such as Chomper, a hungry yellow ball that chomps its way in.
 - **Smoke pots and life rafts:** depth charge slot gear that lays a 150 m smoke screen or fetches your crew from the water.
@@ -86,6 +86,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 
 - [What it does](#what-it-does)
 - [Changes](#changes)
+- [Known issues](#known-issues)
 - [Warnings: please read](#warnings-please-read)
 - [Install](#install)
 - [Uninstall](#uninstall)
@@ -326,8 +327,8 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 - **Workshop and crates.** Scrapping gives Scrap Iron, Brass or Gunmetal by rarity. Materials craft Iron, Brass or
   Gunmetal crates; better crates give better guns. Crates also drop sometimes. Opening one plays a three-reel slot
   machine.
-- **Eleven more turret guns.** The PT boat's turret slots (Left and Right Turret) only had four guns, so the mod adds eleven
-  more from the period (the last five are new in 0.9.7 and only minimally tested), each with its own model built from the game's own parts and paint. They are always in the
+- **Thirteen more turret guns.** The PT boat's turret slots (Left and Right Turret) only had four guns, so the mod adds thirteen
+  more from the period (the Breda to the DShK are new in 0.9.7 and only minimally tested, the Flak 30 and Solothurn are new in 0.9.12 and untested), each with its own model built from the game's own parts and paint. They are always in the
   turret slot's gun list, like the stock guns, and never wear out:
 
   | Gun | RP | Next to | How it plays |
@@ -343,12 +344,14 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   | Polsten 20 mm | 2,700 | Oerlikon | The budget Oerlikon: same rate and 30-round box, a little less accurate, slower reload |
   | Twin MG 34 | 1,200 | Lewis | German. Faster fire from 150-round drums, but less accurate, shorter-ranged and slow to reload |
   | Twin DShK | 2,000 | M2 | Soviet 12.7 mm. Cheaper and each round hits harder, but 30-round belts and less accurate |
+  | 2 cm Flak 30 | 3,000 | Oerlikon | German, the S-boats' C/30. Cheap; two thirds the Oerlikon's rate from 20-round boxes, but flatter, truer, longer reach |
+  | Solothurn S-18/100 | 2,200 | Oerlikon | Swiss 20 mm anti-tank rifle on a pintle. Semi-automatic, 10-round boxes, direct hits do 2.5x the damage with a small blast, truest aim, longest 20 mm reach |
 
   They sound like the guns they are, using the game's own sounds: the Vickers K fires with the Japanese 7.7 mm
   machine gun's sound, the Type 93 with the Japanese armored boats' machine gun, the Type 96 with the enemy's own
   25 mm, and the M4 with your utility slot's 37 mm M4. The Vickers .50 and the Flak 38 keep the M2's and the
   Oerlikon's, the closest the game has. The Twin MG 34 fires with the US .30 aircraft gun's sound and the Twin DShK
-  with the Japanese 12.7 mm aircraft gun's; the Breda, Madsen and Polsten keep the Oerlikon's. `turret_guns=0` in
+  with the Japanese 12.7 mm aircraft gun's; the Breda, Madsen, Polsten, Flak 30 and Solothurn keep the Oerlikon's. `turret_guns=0` in
   `drops.ini` hides them.
 - **Smoke pots and life rafts for the depth charge slots (new in 0.9.4, suggested by Reiver).** Always in the list of the PT
   boats' depth charge slots (Smoke Pot, Life Raft), the sub chaser's K-guns (x2) and stern racks (x4), and the PT-6's
@@ -469,6 +472,17 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
     still counted, so the marks are all there when you switch it back on.
 
 ## Changes
+
+- **0.9.12 (in progress, not released):**
+  - **Two new turret guns** on the Oerlikon: the **2 cm Flak 30** (the S-boats' naval C/30, the
+    Flak 38's cheaper, slower parent) and the **Solothurn S-18/100** (a 20 mm anti-tank rifle on a pintle: few shots, hard
+    hits, long reach). Also as loot, each with its own Unique: Schnellboot and Toldi.
+  - **Blacker Bombard:** its bomb now reaches about 1.5 km (it reached only about 720 m, so the automated one never
+    fired), and the Homing effect no longer rolls on it.
+  - **Newsreel:** the camera no longer films most of the game's overlays (ammo and gun icons, reticles, selection
+    circles). A few can still show: see [Known issues](#known-issues).
+  - **Fix:** the Longer Tom's crew could not always reach the left seat on a narrow bow: its enlarged gun also enlarged
+    the patch of deck the crew may not walk on.
 
 - **0.9.11, faster loads and fixes:**
   - **Slow save loads fixed:** at every launch the game writes about 255 reference files to `Definitions\Dump`,
@@ -758,6 +772,14 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 - **0.2.1:** drops are more common. The default chance per burst of RP crates is now 33% (was 10%). If you already ran 0.2.0, your `BoatCrewMod\drops.ini` still says `chance=0.10`: change it to `chance=0.33`, or delete `drops.ini` so the mod writes a new one.
 - **0.2.0:** first public test.
 
+## Known issues
+
+- **Some aiming overlays can still show in the newsreel.** Since 0.9.12 the newsreel camera leaves out the game's
+  overlays: floating ammo and gun icons, ammo bars, target reticles, selection circles and radar displays. A few
+  overlays sit on the same layer as the ships, among them the one named 'Targeting Circle' (probably the red mortar aim
+  circle), so they can still turn up in a reel. The fix would be to switch those off while the newsreel camera takes
+  each frame; it waits until one is seen in a reel.
+
 ## Warnings: please read
 
 - **It may break your saves. No guarantees.**
@@ -853,7 +875,7 @@ and keeps a harmless `MOD_CAMO` entry the same way.
 | `message` | `0` hides the 'Found: ...' line in the kill feed |
 | `inject_live` | `0` stops a new drop from being added to boats that already exist |
 | `price_scale` | RP cost of found guns, as a multiple of the price of the gun they are based on, a stock gun or a turret gun (`1` = same, `0` = free) |
-| `turret_guns` | `0` hides the mod's eleven extra turret guns (saved loadouts keep working) |
+| `turret_guns` | `0` hides the mod's thirteen extra turret guns (saved loadouts keep working) |
 | `side_grades` | `0` hides the mod's side-grades for the other slots (saved loadouts keep working) |
 | `uses` | Missions a found gun lasts, plus one per extra effect; Uniques use their own `uses=` line (`0` = guns never wear out) |
 | `effect_counts` | Odds of 1, 2 and 3 effects on a found gun, which make it Common, Uncommon or Rare (`20,50,30`) |

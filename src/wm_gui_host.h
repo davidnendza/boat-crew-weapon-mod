@@ -10,6 +10,7 @@ static void OnGuiTick(int i) {
   }
   TryInstallPerSave("OnGUI");
   TryInstallFemale();                                                  // female crew: the combineMesh detour, on this thread
+  SafeBoatCloneTick();                                                 // drops.ini test_clone_boat (wm_boat_clone.h)
   if (i == g_guiDrawHost) {
     g_guiLastDraw = now;
     LARGE_INTEGER t0; QueryPerformanceCounter(&t0);
