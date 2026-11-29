@@ -481,7 +481,8 @@ static bool g_storiesOn = true, g_lettersOn = true;
 static bool g_newsreelOn = true;                                     // drops.ini newsreel: the battle film (newsreel.h), switched while playing
 static int g_newsreelKeep = 10;                                      // drops.ini newsreel_keep: GIFs kept, oldest deleted (0 = all)
 static bool g_killMarks = true;                                      // drops.ini kill_marks: 0 hides the hull tallies (wm_kill_marks.h), kills still count
-static std::string g_cloneWanted;                                    // drops.ini test_clone_boat (wm_boat_clone.h), TEST only
+static std::string g_cloneWanted;                                    // drops.ini extra_boat: the donor class of the extra boat (wm_boat_clone.h), TEST only
+static bool g_extraGrant = false;                                   // drops.ini extra_boat_grant (wm_boat_clone.h), TEST only
 static bool CrewVisKey(const std::string& k, const std::string& v) {
   if (k == "crew_talk") g_talkOn = atoi(v.c_str()) != 0;
   else if (k == "crew_stories") g_storiesOn = atoi(v.c_str()) != 0;
@@ -494,7 +495,8 @@ static bool CrewVisKey(const std::string& k, const std::string& v) {
   else if (k == "effect_streaks") g_streaksOn = atoi(v.c_str()) != 0;
   else if (k == "crew_marker") g_crewMarker = atoi(v.c_str()) != 0;
   else if (k == "crew_aim_line") g_crewLine = atoi(v.c_str()) != 0;
-  else if (k == "test_clone_boat") g_cloneWanted = v;                  // TEST only, not written to drops.ini by the mod
+  else if (k == "extra_boat") g_cloneWanted = v;                       // TEST only, not written to drops.ini by the mod
+  else if (k == "extra_boat_grant") g_extraGrant = atoi(v.c_str()) != 0;   // TEST only: own the extra boat for free
   else return false;
   return true;
 }
