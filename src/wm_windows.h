@@ -359,8 +359,11 @@ static void OptionsWindow(int type, Vec2 mouse) {
 
 // What's New: the README's change lists, shortened, newest first. Keep the secret tier out of it, as out of the README.
 static const char* kChangelog =
-  "## 0.9.13 - In progress\n"
-  "- New side-grade for Heavy and Heavy+ slots: the QF 2-pdr Octuple, the Royal Navy's eight-barrel pom-pom on the Bofors. Four times the Bofors' fire rate from a 56-round belt, but softer, scattered shells and a long re-belt; the Bofors' two gunners work it. Also as loot, with its own Unique: Eight Bells.\n\n"
+  "## 0.9.13 - The Octuple\n"
+  "- New side-grade for Heavy and Heavy+ slots: the QF 2-pdr Octuple, the Royal Navy's eight-barrel pom-pom on the Bofors. Four times the Bofors' fire rate from a 56-round belt, but softer, scattered shells and a long re-belt; the Bofors' two gunners work it. Also as loot, with its own Unique: Eight Bells.\n"
+  "- Dump files are back: the game writes its Definitions\\Dump reference files again when that folder is missing or empty, then the mod skips them so loads stay fast. Delete the Dump folder to get fresh ones.\n"
+  "- Newsreel: films 10 frames a second instead of 20, so filming costs less frame rate; a battle's film now covers up to 2 minutes.\n"
+  "- Co-op: 0.9.13 does not sync with 0.9.12, so everyone needs 0.9.13.\n\n"
   "## 0.9.12 - Flak 30 and Solothurn\n"
   "- Two new turret guns on the Oerlikon: the 2 cm Flak 30 (the S-boats' naval C/30, cheaper and slower than the Flak 38) and the Solothurn S-18/100 (a 20 mm anti-tank rifle on a pintle: few shots, hard hits, long reach). Also as loot, each with its own Unique: Schnellboot and Toldi.\n"
   "- Blacker Bombard: its bomb now reaches about 1.5 km, so the automated one fires, and the Homing effect no longer rolls on it.\n"
