@@ -21,8 +21,6 @@ Read these two files before changing anything:
 - **Generated files.** `wm_hull_camo_data.h` comes from `tools/hull_camo.py` and `wm_kill_marks_data.h` from
   `tools/kill_marks.py`. The `.obj` models in `models/` come from the scripts in `tools/`. Change the script and run
   it instead of editing the output.
-- **Line endings.** `.gitattributes` stores text with LF; your checkout may have CRLF. Keep whatever the file
-  already uses and don't rewrite a whole file just to change a few lines, or the diff becomes unreadable.
 - **Look things up by name.** Use `FindClass`, `FindMethod` and `FieldOffset`; never hard-code a game offset you
   could look up. A failed lookup logs a `MISSING PIECES` line and switches the feature off.
 - **No new dependencies.** Reuse the helpers in `wm_il2cpp.h` and the files around your change.
@@ -32,8 +30,7 @@ Read these two files before changing anything:
 ## Checking your work
 
 - `build.bat` must build with no errors (Visual Studio 2019 or 2022 C++ build tools, x64). It writes `out\version.dll`.
-- If you touched the crew report text (`crew_report.h`, `crew_talk.h`, `talk_lines.h` and the like),
-  `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`.
+- If you touched any `crew_*.h` file or `talk_lines.h`, `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`.
 - You can't run the game. Say so in the pull request ("built, not tested in game") and list what a person should
   check in `BoatCrewMod\weaponmod.log` after a battle. Don't claim a change works in game unless someone ran it.
 

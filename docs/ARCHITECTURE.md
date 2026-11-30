@@ -126,10 +126,12 @@ a gun reaches.
    `.mtl`, then set `model=<name>` and `model_keep=` (the stock parts to keep, such as the mount) on the item. See
    "Custom gun models" in the README. Without a model the gun looks like its `base=` gun.
 3. **As loot.** Add a `[template]` line for it in `kDefaultDrops` (`wm_drops_data.h`), next to the other templates
-   of its family, with `built_from=<the gun's name>`. New `[template]` blocks reach existing `drops.ini` files on
-   their own.
-4. **Its Unique (optional).** Add a `[unique]` block with `built_from=<the gun's name>` in `kDefaultDrops`. Write the
-   `line=` texts so they match the ops below them, and write a projectile `style` as a number, not a name.
+   of its family, with `built_from=<the gun's name>` and a `label=` no other template of that family uses, written
+   directly before `family=`. New `[template]` blocks reach existing `drops.ini` files on their own, matched by
+   that label and family: a copied line with an unchanged label is skipped for every player who has a `drops.ini`.
+4. **Its Unique (optional).** Add a `[unique]` block in `kDefaultDrops` with `built_from=<the gun's name>` and a
+   `name=` no other Unique uses (existing files get it by that name). Write the `line=` texts so they match the ops
+   below them, and write a projectile `style` as a number, not a name.
 5. **The README.** Add a row to the table of its family in "What it does".
 6. **Check.** `build.bat` builds. In game (or by the person who can run it): the gun shows in its slot on the loadout
    screen, `weaponmod.log` lists it with no `MISSING PIECES` line, and its model (if any) shows on the boat. To test a
