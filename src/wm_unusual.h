@@ -8,12 +8,15 @@
 //   gull=N       every Nth shot launches a tiny dive bomber that explodes near an enemy boat or shore gun (credited to the gun)
 //   boomerang=1  shots that fly past their target turn round for a second pass
 //   fireworks=1  every shot (and fragment) gets a random tracer color
-//   orbital=R    shells circle the boat at R metres and streak off at enemy ships and ground targets within kOrbitReach
+//   orbital=R    shells circle the boat at R metres and streak off at enemy ships and ground targets within kOrbitReach,
+//                or at enemy planes within kOrbitPlaneReach (whichever is nearer)
 //   magnet=V     a hit pulls the enemy ship toward you by V m/s
 //   homerun=H    a ship the gun kills is thrown about H m (+-14%) into the air with a spin (HomeRunLaunch)
 //   firemission=N every Nth direct hit marks the target with smoke; 4 s later a barrage of 6 splashes walks across it
 //   upup=N       direct hits swell a ship 1.12x each (to 1.8x); after N it lifts off, then pops (BalloonHit / BalloonTick)
 //   bigbrother=N every Nth shot a full-size friendly Fletcher comes as a call-in for 45 s (one at a time; BigBrotherCall)
+//   organ=1      the organs play the .mid files in sounds\organ (else Ode to Joy) on sounds\organ.wav, a note per shot of the
+//                leading organ, the others echoing it a moment later (OrganNote)
 // Spawning uses the path the game's own console command takes (SpawnEntityCommand.Spawn, verified in the disassembly):
 // EntitySpawn.spawnFrom(pos, euler, spawner null, prefab, GameManager.instance.entityPooler), prefab from the pooler's
 // ObjType list (+0x28: name +0x10, prefab +0x18). A plane gets its speed like PlaneCatapult gives it:
@@ -25,15 +28,20 @@ const char* kUnusualDefs =
   "[unique]\nname=Kamikaze Gull\nmodel=kamikaze_gull\nmodel_material=own\nbase=20 mm Oerlikon\nuses=6\nline=every 12th shot launches a tiny dive bomber that explodes on the nearest boat or shore gun\nflavor=It has made its peace.\nfx.set.gull=12\n\n"
   "[unique]\nname=Boomerang\nmodel=boomerang\nmodel_material=own\nbase=M2 Browning\nuses=6\nline=shots that miss turn round for a second pass\nflavor=What goes around comes around.\nfx.set.boomerang=1\nproj.mul.FrameLifeTime=2.5\n\n"
   "[unique]\nname=Fireworks\nmodel=fireworks\nmodel_material=own\nbase=40 mm Dual Bofors\nuses=6\nline=shells burst near the target into a shower of colored sparks\nflavor=Happy Fourth of July.\nfx.set.fireworks=1\nproj.set.proximity=1\nproj.set.proximityMaxErrorSeconds=0.03\nproj.set.proximityOffsetSeconds=0\nproj.set.SplashDamage=1\nproj.mul.SplashDamageRange=1.5\nproj.set.fragmentCount=10\nproj.set.fragmentInheritSourceVelocity=0.3\nfragment_from=M2 Browning\n\n"
-  "[unique]\nname=Orbital\nmodel=orbital\nmodel_material=own\nbase=20 mm Elco Thunderbolt\nuses=6\nline=shells circle your boat, then streak off at enemy boats and shore guns within 1.5 km\nflavor=Personal space, enforced.\nfx.set.orbital=25\nproj.mul.FrameLifeTime=25\n\n"
+  "[unique]\nname=Orbital\nmodel=orbital\nmodel_material=own\nbase=20 mm Elco Thunderbolt\nuses=6\nline=shells circle your boat, then streak off at enemy boats and shore guns within 2.5 km, and at planes within 1.2 km\nflavor=Personal space, enforced.\nfx.set.orbital=25\nproj.mul.FrameLifeTime=25\n\n"
   // Magnet: weight 0 = out of the drop pool (it works, but the pull is not noticeable at fighting range)
   "[unique]\nname=Magnet\nmodel=magnet\nmodel_material=own\nbase=M4 37 mm Autocannon\nuses=6\nweight=0\nline=shells home in gently, and every hit pulls the enemy ship toward you\nflavor=Get over here.\nfx.set.magnet=6\nfx.set.seek=45\n\n"
   "[unique]\nname=Home Run\nmodel=home_run\nmodel_material=own\nbase=M4 37 mm Autocannon\nuses=6\nline=ships it kills are knocked 60-80 m into the air\nflavor=Swing for the fences.\nfx.set.homerun=70\n\n"
   "[unique]\nname=Fire Mission\nmodel=fire_mission\nmodel_material=own\nbase=3-inch Gun Player\nuses=6\nline=every 6th hit marks the target with smoke, and a barrage walks across it 4 s later\nflavor=Fire for effect.\nfx.set.firemission=6\n\n"
   "[unique]\nname=Up, Up and Away\nmodel=up_up_away\nmodel_material=own\nbase=M1919 Browning\nuses=6\nline=hits pump enemy boats up like balloons: after 5 they float off and pop\nflavor=Lighter than air. Briefly.\nfx.set.upup=5\n\n"
-  "[unique]\nname=Big Brother\nmodel=big_brother\nmodel_material=own\nbase=3-inch Gun Player\nuses=6\nline=every 40th shot a full-size Fletcher destroyer steams in to fight beside you for 45 s\nflavor=Don\'t make me come over there.\nfx.set.bigbrother=40\n";
+  "[unique]\nname=Big Brother\nmodel=big_brother\nmodel_material=own\nbase=3-inch Gun Player\nuses=6\nline=every 40th shot a full-size Fletcher destroyer steams in to fight beside you for 45 s\nflavor=Don\'t make me come over there.\nfx.set.bigbrother=40\n\n"
+  "[unique]\nname=The Chicago Organ\nmodel=chicago_organ\nmodel_material=own\nbase=40 mm Dual Bofors\nuses=6\nline=its pipes fire rockets, and every shot plays the next note of a tune (any MIDI file will do)\nflavor=Dun dun dunnn.\nfx.set.organ=1\n"
+  // style=3 (Rocket): Unusual values are numbers only, a style name would become 0 (BasicWhite)
+  "mul.roundsPerMinute=0.6\nmul.shotCooldown=1.667\nproj.set.style=3\nproj.set.slowStart=1\nproj.set.slowStartFactor=0.35\nproj.set.slowStartRecoveryTime=0.6\n"
+  "proj.mul.BaseDamage=1.8\nproj.mul.SplashDamageBase=2\nproj.mul.SplashDamageRange=1.6\nproj.mul.projectileWidth=2\n";
 
-struct UnusualCfg { int hangar, duck, gull; bool boomerang, fireworks; float orbital, magnet; int shots; float homerun; int firemission, upup, bigbro; };
+struct UnusualCfg { int hangar, duck, gull; bool boomerang, fireworks; float orbital, magnet; int shots; float homerun; int firemission, upup, bigbro; bool organ;
+  int organOrder = 0; DWORD organLast = 0; float organPos[3] = {}; bool organLocal = false; void* organCh[8] = {}; int organChi = 0; };   // the Chicago Organ: place in the band, last shot and where, ours (not a co-op copy), ringing channels
 static std::unordered_map<void*, UnusualCfg> g_unuCfg;               // mount -> its powers, per battle
 static void* g_unuEng = nullptr;
 static int g_unuFaults = 0;
@@ -49,7 +57,7 @@ struct Minion { void* ent; void* handle; void* mount; int kind; DWORD born, life
   float lastT = -1, speed = 0, nearest = 1e30f, lastD = 1e30f, fromD = 0; DWORD lastTry = 0; bool steered = false, full = false;
   float age = 0, ageT = -1, hp0 = -1; };                              // age: in game time (s), so pauses don't eat it; hp0: a destroyer's hull HP on arrival
 static std::vector<Minion> g_minions;
-struct OrbitShot { float angle; bool released; };
+struct OrbitShot { float angle; bool released; DWORD releasedAt; };
 static std::unordered_map<void*, OrbitShot> g_orbit;                 // shot -> its place in the ring
 struct BoomerShot { void* mount; int state; };                       // state 0 no target yet, 1 has one, 2 turned round
 static std::unordered_map<void*, BoomerShot> g_boomer;
@@ -60,7 +68,7 @@ static LARGE_INTEGER g_unuLast = {};
 static DWORD g_orbitReleaseAt = 0, g_orbitCalmCheck = 0, g_orbitEnemySeen = 0;
 static int g_orbitReleases = 0;                                       // per battle, the first few are logged
 // ships fight from 1 km and more: a shorter reach leaves the ring circling
-static const float kOrbitReach = 1500.0f;
+static const float kOrbitReach = 2500.0f, kOrbitPlaneReach = 1200.0f;
 // WorldEngagementManager.enemyDistanceLimitLeave: no enemy may be this close for the battle to let you leave
 static float LeaveDistance() {
   static int off = -2;
@@ -81,6 +89,7 @@ static const UnusualCfg& UnuCfgOf(void* mount) {
     u.hangar = (int)ItemFx(*it, "hangar"); u.duck = (int)ItemFx(*it, "duck"); u.gull = (int)ItemFx(*it, "gull");
     u.boomerang = ItemFx(*it, "boomerang") > 0; u.fireworks = ItemFx(*it, "fireworks") > 0;
     u.orbital = (float)ItemFx(*it, "orbital"); u.magnet = (float)ItemFx(*it, "magnet"); u.homerun = (float)ItemFx(*it, "homerun"); u.firemission = (int)ItemFx(*it, "firemission"); u.upup = (int)ItemFx(*it, "upup"); u.bigbro = (int)ItemFx(*it, "bigbrother");
+    u.organ = ItemFx(*it, "organ") > 0;
   }
   return g_unuCfg.emplace(mount, u).first->second;
 }
@@ -283,12 +292,13 @@ struct UnuStats {
   std::string name; UnusualCfg cfg{};
   int shots = 0, spawned[4] = {}, capped[4] = {}, lost[4] = {}, expired[4] = {}, minionKills[4] = {}, kills = 0;
   int gullHits = 0, gullSteered = 0, gullMissed = 0, gullTerrain = 0, gullSea = 0, gullNearN = 0; float gullNearSum = 0;   // Kamikaze Gull
-  int turned = 0, noTarget = 0, orbitJoined = 0, orbitFull = 0, orbitLaunched = 0, orbitDropped = 0;
+  int turned = 0, noTarget = 0, orbitJoined = 0, orbitFull = 0, orbitLaunched = 0, orbitAtPlanes = 0, orbitDropped = 0;
   int sparks = 0, bursts = 0, magnetPulls = 0;
   int homeRuns = 0, homeLanded = 0, homeSkipped = 0; float homeBest = 0;   // Home Run
   int fmHits = 0, fmCount = 0, fmCalled = 0, fmCooling = 0, fmSmoke = 0, fmBarrages = 0, fmShells = 0, fmNotQueued = 0, fmKills = 0, fmClient = 0;   // Fire Mission
   int upHits = 0, upPuffs = 0, upLifts = 0, upPops = 0, upDowned = 0, upLost = 0, upClient = 0, upSoftened = 0, upSpared = 0; float upBest = 0;   // Up, Up and Away
   int bbCallin = 0, bbFallback = 0; float bbDamage = 0;                // Big Brother: how each destroyer came, hull HP it lost
+  int organNotes = 0, organEchoes = 0, organSilent = 0, organPieces = 0, organLeads = 0;   // the Chicago Organ: notes played, echoes of the leader, shots with no sound, tunes finished, times it took the lead
   DWORD sparkAt = 0; V3 sparkPos{};
 };
 static std::unordered_map<void*, UnuStats> g_unuStats;
@@ -320,11 +330,12 @@ static void UnusualSummary(const char* when) {
     }
     if (c.boomerang) Append(t, "; %d shots turned round for a second pass, %d had no target to turn to", s.turned, s.noTarget);
     if (c.fireworks) Append(t, "; %d bursts (%d sparks)", s.bursts, s.sparks);
-    if (c.orbital > 0) Append(t, "; %d shells joined the ring (%d not, ring full), %d launched at ships, %d dropped into the sea", s.orbitJoined, s.orbitFull, s.orbitLaunched, s.orbitDropped);
+    if (c.orbital > 0) Append(t, "; %d shells joined the ring (%d not, ring full), %d launched (%d of them at planes), %d dropped into the sea", s.orbitJoined, s.orbitFull, s.orbitLaunched, s.orbitAtPlanes, s.orbitDropped);
     if (c.magnet > 0) Append(t, "; %d ships pulled", s.magnetPulls);
     if (c.homerun > 0) Append(t, "; %d ships launched (%d landed, %d kills not launched), best %.0f m", s.homeRuns, s.homeLanded, s.homeSkipped, s.homeBest);
     if (c.firemission > 0) Append(t, "; %d hits, %d fire missions (%d marked with smoke), %d barrages, %d kills during one", s.fmHits, s.fmCalled, s.fmSmoke, s.fmBarrages, s.fmKills);
     if (c.upup > 0) Append(t, "; %d hits, %d puffs, %d ships lifted off, %d popped, %d shot down while swollen, best %.0f m up", s.upHits, s.upPuffs, s.upLifts, s.upPops, s.upDowned, s.upBest);
+    if (c.organ) Append(t, "; %d organ notes, took the lead %d times (%d tunes played through leading), echoed the leader %d times, %d shots silent (no organ.wav or FMOD)", s.organNotes, s.organLeads, s.organPieces, s.organEchoes, s.organSilent);
     Append(t, "; %d kills credited to the gun", s.kills);
     DLog("extra effects summary (%s): %s", when, t.c_str());
   }
@@ -351,13 +362,15 @@ static void FireworksColor(void* pj) {
   }
   if (!f->second.empty()) SetRef(pj, (char*)pj + 0x20, f->second[(size_t)(Rand01() * f->second.size()) % f->second.size()]);
 }
+static void OrganNote(UnusualCfg& c, UnuStats* st, const float* p, void* mount);   // the sound section (wm_torp_looks.h)
 static void UnusualOnShot(void* pj, void* mount) {
   if (g_offPjVel < 0 || g_offPjPos < 0 || g_offPjTarget < 0) return;  // SeekScan looks these up on its first frame
   const UnusualCfg& cfg = UnuCfgOf(mount);
-  if (!cfg.hangar && !cfg.duck && !cfg.gull && !cfg.boomerang && !cfg.fireworks && cfg.orbital <= 0 && cfg.magnet <= 0 && cfg.homerun <= 0 && cfg.firemission <= 0 && cfg.upup <= 0 && cfg.bigbro <= 0) return;
-  if (IsCopyShot(pj)) {                                               // co-op: another player's shot. Only the colors show here: their
-    if (cfg.fireworks) FireworksColor(pj);                            // helpers come from the host, and the ring, turns and pulls
-    return;                                                           // need targets only the shooter's machine has
+  if (!cfg.hangar && !cfg.duck && !cfg.gull && !cfg.boomerang && !cfg.fireworks && cfg.orbital <= 0 && cfg.magnet <= 0 && cfg.homerun <= 0 && cfg.firemission <= 0 && cfg.upup <= 0 && cfg.bigbro <= 0 && !cfg.organ) return;
+  if (IsCopyShot(pj)) {                                               // co-op: another player's shot. Only the colors and the organ
+    if (cfg.fireworks) FireworksColor(pj);                            // show here: their helpers come from the host, and the ring,
+    if (cfg.organ) OrganNote(g_unuCfg[mount], nullptr, (const float*)((char*)pj + g_offPjPos), mount);   // turns and pulls need
+    return;                                                           // targets only the shooter's machine has
   }
   UnusualCfg& c = g_unuCfg[mount];
   c.shots++;
@@ -373,7 +386,7 @@ static void UnusualOnShot(void* pj, void* mount) {
   if (c.magnet > 0) g_magnet[pj] = { nullptr, pos, c.magnet, mount };
   if (c.orbital > 0) {
     int n = 0; for (auto& o : g_orbit) if (!o.second.released) n++;
-    if (n < 10) { g_orbit[pj] = { (float)(Rand01() * 6.2831853), false }; st.orbitJoined++; } else st.orbitFull++;
+    if (n < 10) { g_orbit[pj] = { (float)(Rand01() * 6.2831853), false, 0 }; st.orbitJoined++; } else st.orbitFull++;
   }
   // Fireworks sparks are new shots from the same gun, made where the shell burst: one far from the gun is a spark,
   // and sparks more than 50 ms or 20 m apart are a new burst
@@ -389,6 +402,7 @@ static void UnusualOnShot(void* pj, void* mount) {
   }
   if (!spark) st.shots++;
   if (c.fireworks) FireworksColor(pj);
+  if (c.organ) OrganNote(c, &st, p, mount);
 }
 
 // Steering for Boomerang and Orbital, magnet hit detection. Called every frame from the ProjectileManager.Update hook.
@@ -485,6 +499,7 @@ static void UnusualProjScan(void* pm) {
     TurnToward(v, dx, dy, dz, 260.0f, dt);
   }
   // orbital: ring of shells around the player's boat; one flies off every 0.3 s while an enemy ship is within kOrbitReach
+  // or an enemy plane within kOrbitPlaneReach, at whichever is nearer
   if (!g_orbit.empty()) {
     void* craft = PlayerCraft(); if (!craft) return;
     V3 c = PosOf(craft); if (c.y < -5000) return;
@@ -493,6 +508,9 @@ static void UnusualProjScan(void* pm) {
     bool unreleased = false; for (auto& o : g_orbit) if (!o.second.released) { unreleased = true; break; }
     if (unreleased && tick - g_orbitReleaseAt > 300) {
       float at[3] = { c.x, c.y, c.z }; enemy = NearestEnemyTarget(at, kOrbitReach, &ep);
+      V3 pp{}; void* plane = NearestEnemyPlane(at, kOrbitPlaneReach, &pp);
+      auto d2 = [&](V3 q) { return (q.x - c.x) * (q.x - c.x) + (q.y - c.y) * (q.y - c.y) + (q.z - c.z) * (q.z - c.z); };
+      if (plane && (!enemy || d2(pp) < d2(ep))) { enemy = plane; ep = pp; }
       if (enemy) g_orbitEnemySeen = tick;
     }
     // The battle lets you leave only when no enemy is within enemyDistanceLimitLeave and no shell of any team is within
@@ -503,7 +521,7 @@ static void UnusualProjScan(void* pm) {
     if (tick - g_orbitCalmCheck > 1000) {
       g_orbitCalmCheck = tick;
       float at[3] = { c.x, c.y, c.z }; V3 q;
-      if (NearestEnemyTarget(at, LeaveDistance(), &q)) g_orbitEnemySeen = tick;
+      if (NearestEnemyTarget(at, LeaveDistance(), &q) || NearestEnemyPlane(at, kOrbitPlaneReach, &q)) g_orbitEnemySeen = tick;   // planes overhead keep the ring
     }
     bool drop = !enemy && tick - g_orbitEnemySeen > 3000;
     int dropped = 0;
@@ -512,19 +530,24 @@ static void UnusualProjScan(void* pm) {
       if (o.second.released) {                                        // flying at its ship: steer in at 360 deg/s
         void* t = *(void**)((char*)pj + g_offPjTarget);
         // a shot that missed would circle a sunk ship for its whole (25x) life and keep the battle open the same way
-        if (t && (drop || (g_offLeAlive >= 0 && !*(bool*)((char*)t + g_offLeAlive)))) { SetRef(pj, (char*)pj + g_offPjTarget, nullptr); t = nullptr; }
+        // (a launched shell keeps its live target even after the ring drops: targets out to kOrbitReach are further than the
+        // calm check looks, so dropping them too would send shells at far ships into the sea mid-flight)
+        // and gives up after 15 s, so a shell that cannot reach its target never circles it (and holds the battle open) for its long life
+        if (t && ((g_offLeAlive >= 0 && !*(bool*)((char*)t + g_offLeAlive)) || tick - o.second.releasedAt > 15000)) { SetRef(pj, (char*)pj + g_offPjTarget, nullptr); t = nullptr; }
         V3 tp = PosOf(t);
-        if (t && tp.y > -5000) { v[1] += 9.81f * dt; TurnToward(v, tp.x - p[0], tp.y + 3 - p[1], tp.z - p[2], 360.0f, dt); }
+        float up = KindOf(t).plane ? 0.0f : 3.0f;                       // ships: 3 m up the hull; planes: their middle
+        if (t && tp.y > -5000) { v[1] += 9.81f * dt; TurnToward(v, tp.x - p[0], tp.y + up - p[1], tp.z - p[2], 360.0f, dt); }
         continue;
       }
       if (enemy) {
         SetRef(pj, (char*)pj + g_offPjTarget, enemy);
-        float dx = ep.x - p[0], dy = ep.y + 3 - p[1], dz = ep.z - p[2], dl = sqrtf(dx * dx + dy * dy + dz * dz);
+        bool atPlane = KindOf(enemy).plane;
+        float dx = ep.x - p[0], dy = ep.y + (atPlane ? 0.0f : 3.0f) - p[1], dz = ep.z - p[2], dl = sqrtf(dx * dx + dy * dy + dz * dz);
         if (dl > 1) { v[0] = dx / dl * 250; v[1] = dy / dl * 250; v[2] = dz / dl * 250; }
         void* from = *(void**)((char*)pj + g_offPjFrom);
-        if (from) StatsOf(from).orbitLaunched++;
+        if (from) { StatsOf(from).orbitLaunched++; if (atPlane) StatsOf(from).orbitAtPlanes++; }
         if (++g_orbitReleases <= 3) DLog("extra effects: orbital: shell launched at %s '%s' %.0f m away", il2cpp_class_get_name(il2cpp_object_get_class(enemy)), NameOf(enemy).c_str(), dl);
-        o.second.released = true; enemy = nullptr; g_orbitReleaseAt = tick;
+        o.second.released = true; o.second.releasedAt = tick; enemy = nullptr; g_orbitReleaseAt = tick;
         continue;
       }
       if (drop) {                                                       // outward and down: it splashes a few metres out
@@ -534,7 +557,7 @@ static void UnusualProjScan(void* pm) {
         SetRef(pj, (char*)pj + g_offPjTarget, nullptr);
         void* from = *(void**)((char*)pj + g_offPjFrom);
         if (from) StatsOf(from).orbitDropped++;
-        o.second.released = true; dropped++;
+        o.second.released = true; o.second.releasedAt = tick; dropped++;
         continue;
       }
       UnusualCfg cfg{}; void* mount = *(void**)((char*)pj + g_offPjFrom); if (mount) cfg = UnuCfgOf(mount);

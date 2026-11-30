@@ -155,7 +155,7 @@ static bool IniSet(const char* file, const char* key, const std::string& val) {
   FILE* f = fopen(path.c_str(), "rb"); if (!f) return false;
   while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
   fclose(f);
-  std::string nl = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+  std::string nl = FirstLineCrlf(text) ? "\r\n" : "\n";
   std::string sec = strcmp(file, "enemies.ini") ? "[drops]" : "[enemies]";
   size_t ss = text.find(sec); if (ss == std::string::npos) return false;
   size_t se = text.find(nl + "[", ss + sec.size()); if (se == std::string::npos) se = text.size();
@@ -359,6 +359,8 @@ static void OptionsWindow(int type, Vec2 mouse) {
 
 // What's New: the README's change lists, shortened, newest first. Keep the secret tier out of it, as out of the README.
 static const char* kChangelog =
+  "## 0.9.13 - In progress\n"
+  "- New side-grade for Heavy and Heavy+ slots: the QF 2-pdr Octuple, the Royal Navy's eight-barrel pom-pom on the Bofors. Four times the Bofors' fire rate from a 56-round belt, but softer, scattered shells and a long re-belt; the Bofors' two gunners work it. Also as loot, with its own Unique: Eight Bells.\n\n"
   "## 0.9.12 - Flak 30 and Solothurn\n"
   "- Two new turret guns on the Oerlikon: the 2 cm Flak 30 (the S-boats' naval C/30, cheaper and slower than the Flak 38) and the Solothurn S-18/100 (a 20 mm anti-tank rifle on a pintle: few shots, hard hits, long reach). Also as loot, each with its own Unique: Schnellboot and Toldi.\n"
   "- Blacker Bombard: its bomb now reaches about 1.5 km, so the automated one fires, and the Homing effect no longer rolls on it.\n"

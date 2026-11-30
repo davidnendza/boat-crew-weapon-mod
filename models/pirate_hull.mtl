@@ -1,0 +1,33 @@
+newmtl kd.pirate_black
+Kd 0.060 0.050 0.050
+
+newmtl kd.pirate_gold
+Kd 0.780 0.600 0.180
+
+newmtl kd.pirate_bottom
+Kd 0.380 0.100 0.070
+
+newmtl kd.pirate_port
+Kd 0.550 0.080 0.060
+
+newmtl kd.pirate_deck
+Kd 0.500 0.360 0.220
+
+newmtl kd.pirate_wood
+Kd 0.300 0.190 0.110
+
+newmtl kd.pirate_sail
+Kd 0.860 0.800 0.660
+
+newmtl kd.pirate_flag
+Kd 0.030 0.030 0.030
+
+newmtl kd.pirate_bone
+Kd 0.930 0.910 0.850
+
+newmtl kd.pirate_glass
+Kd 0.950 0.780 0.350
+
+newmtl kd.pirate_rope
+Kd 0.200 0.160 0.110
+

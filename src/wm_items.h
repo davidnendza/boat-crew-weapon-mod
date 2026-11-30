@@ -595,6 +595,13 @@ static const char* kSideGrades =
   "description=US 155 mm Gun M1 'Long Tom', the Army's long-range field gun, bolted to a deck by someone who should not be allowed near a deck. One huge shell at a time that flies far and fast with a massive blast, then a long reload; very expensive, few shells carried.\n"
   "mul.price=3.5\nmul.roundsPerMinute=0.4\nmul.shotCooldown=2.5\nset.MagSize=1\nset.MaxAmmo=4\nset.ammoPerFill=1\nset.reloadCooldown=6\nset.Accuracy=97\nset.engagementDistance=5000\n"
   "proj.mul.BaseDamage=6\nproj.mul.SplashDamageBase=4\nproj.mul.SplashDamageRange=1.8\nproj.mul.MuzzleVelocity=1.5\nproj.mul.MuzzleVelocityRealistic=1.3\nproj.mul.projectileWidth=1.6\n\n"
+  // Heavy (fourth set, 2026-11-28 Discord; model from tools/sg3_heavy.py): the RN Mark VI octuple 2-pdr, two tiers of four,
+  // about 100 rounds a minute a barrel from 14-round belts (112 ready). Crewed by the Bofors' two seats: the real mount
+  // had more hands, which the mod cannot add yet. All eight barrels fire from the Bofors' one muzzle point.
+  "[item]\nname=QF 2-pdr Octuple\nfamily=Heavy Weapon,Heavy+ Weapon\nbase=40 mm Bofors\nmodel=pompom_octuple\nmodel_keep=Mount,Stand,Bofors Hand Crank\n"
+  "description=Royal Navy eight-barrel 2-pounder pom-pom (mounting Mark VI), the battleship and carrier mount: two rows of four guns fed from belt trays down both sides. Four times the Bofors' rate from a 56-round belt, but the softer, slower shells scatter wide, the re-belt is long and it costs a fortune.\n"
+  "mul.price=2.2\nmul.roundsPerMinute=4\nmul.shotCooldown=0.25\nset.MagSize=56\nset.MaxAmmo=112\nset.ammoPerFill=28\nset.reloadCooldown=5\nset.Accuracy=76\nset.engagementDistance=1400\n"
+  "proj.mul.BaseDamage=0.7\nproj.mul.SplashDamageBase=0.7\nproj.mul.MuzzleVelocity=0.72\nproj.mul.MuzzleVelocityRealistic=0.72\nproj.mul.FrameLifeTime=1.2\n\n"
   // Torpedoes: copies of a stock TorpedoTier like the found torpedoes (no models); base= is the stock choice as
   // 'torpedo slot ... offers' in weaponmod.log names it. Stock (Dump/Torpedoes): Mk 14 25000 damage over 50 m, 8000 m,
   // 14 m fuse, spotted x1, 2000 RP; Mk 15 35000 over 65 m, 10000 m, thrust 150, 71.1 m/s, spotted x1.5, 3500 RP; Mk 24

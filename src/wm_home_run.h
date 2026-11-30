@@ -98,6 +98,7 @@ static void HomeRunTick() {
 
 static void FireMissionTick(); static void FireMissionBattleOver(); static void FireMissionKill(UnuStats& st, void* by, void* killed);
 static void BalloonTick(); static void BalloonBattleOver(); static void SafeBalloonRestoreAll();
+static void OrganEchoTick(); static void OrganBattleOver();            // the Chicago Organ's band (wm_torp_looks.h)
 static void UnusualTick() {
   void* eng = EngagementInstance();
   if (eng != g_unuEng) {
@@ -122,7 +123,7 @@ static void UnusualTick() {
     g_bbLogs = 0;
     for (auto& h : g_homeRuns) Unpin(h.h);
     g_homeRuns.clear(); g_homeRunLogs = 0;
-    FireMissionBattleOver(); BalloonBattleOver();
+    FireMissionBattleOver(); BalloonBattleOver(); OrganBattleOver();
     g_gullsDressed = g_looksBack = 0; g_gullFull = 0; g_gullBlasts.clear();
     g_minions.clear(); g_spawnQueue.clear(); g_unuCfg.clear(); g_orbit.clear(); g_orbitEnemySeen = 0; g_orbitReleases = 0; g_boomer.clear(); g_magnet.clear(); g_magnetEnded.clear(); g_fireworkTypes.clear(); g_unuEng = eng;   // shortcut: up to 7 pinned colored copies per fired type are left each battle (keys can be stale next battle); free them if Fireworks sees heavy use
     g_unuStats.clear(); g_unuStatsNew = false; g_unuStatsAt = GetTickCount();
@@ -131,6 +132,7 @@ static void UnusualTick() {
   HomeRunTick();
   FireMissionTick();
   BalloonTick();
+  OrganEchoTick();
   if (g_unuStatsNew && GetTickCount() - g_unuStatsAt > 120000) { g_unuStatsAt = GetTickCount(); UnusualSummary("so far"); }
   if (!EliteLookups()) return;                                         // shares the entity field offsets
   void* craft = PlayerCraft();
@@ -224,6 +226,8 @@ static void UnusualTick() {
     if (!alive) {
       st.lost[m.kind]++;
       DLog("extra effects: '%s' %s %s after %u s", st.name.c_str(), kMinionWord[m.kind], m.kind == 1 || m.kind == 3 ? "sunk" : "lost (shot down or crashed)", secs);
+      if (m.kind == 0) { V3 p = PosOf(m.ent);                         // y near 0 = it flew into the sea, higher = shot down
+        if (p.y > -5000) Log("extra effects: '%s' fighter lost after %u s at %.0f m up, %.0f m from your boat", st.name.c_str(), secs, p.y, craft ? Dist3(p, PosOf(craft)) : -1.0f); }
       if (m.kind == 3) { st.bbDamage += m.hp0 > 0 ? m.hp0 : 0; if (g_bbLogs < 6) { g_bbLogs++; Log("big brother: '%s' destroyer was sunk after %u s (%d kills by it this battle)", st.name.c_str(), secs, st.minionKills[3]); } }
       if (m.kind == 2 && m.full) {
         if (m.target) Log("kamikaze gull: '%s' gull was shot down after %u s, %.0f m short of '%s'", st.name.c_str(), secs, m.lastD < 1e29f ? m.lastD : -1.0f, tn.c_str());

@@ -5,6 +5,9 @@ static void ClampCrateSettings() {
   if (g_crateChance < 0) g_crateChance = 0; if (g_crateChance > 1) g_crateChance = 1;
   if (g_crateBonusUses < 0) g_crateBonusUses = 0;
 }
+// The file's own line ending, read from its first line. One CRLF line added to an LF file must not switch every search
+// to CRLF: that once hid migrated=, re-ran every migration and glued the [drops] header to the next line (2026-11-29).
+static bool FirstLineCrlf(const std::string& t) { size_t f = t.find('\n'); return f != std::string::npos && f > 0 && t[f - 1] == '\r'; }
 // An existing drops.ini is never rewritten, so effects added in a newer version would never reach players who upgrade.
 // Every built-in [affix] whose name is
 // missing from the file is appended to it; the player's own edits stay. To switch an effect off, set its weight=0.
@@ -36,7 +39,7 @@ static void MigrateDrops(const std::string& path) {
     if (text.find("name=" + name + "\n") != std::string::npos || text.find("name=" + name + "\r\n") != std::string::npos) continue;
     add += "\n" + block; names += name + " ";
   }
-  std::string nl = text.find("\r\n") != std::string::npos ? "\r\n" : "\n", fixedNames;
+  std::string nl = FirstLineCrlf(text) ? "\r\n" : "\n", fixedNames;
   // migrated=N in [drops] records the numbered updates this file has had, so each applies once: a player who sets a
   // value back to an old default, or deletes an added line, keeps it. Entries with since=0 match
   // only text that is still exactly old and are safe to run every launch.
@@ -482,6 +485,11 @@ static bool g_newsreelOn = true;                                     // drops.in
 static int g_newsreelKeep = 10;                                      // drops.ini newsreel_keep: GIFs kept, oldest deleted (0 = all)
 static bool g_killMarks = true;                                      // drops.ini kill_marks: 0 hides the hull tallies (wm_kill_marks.h), kills still count
 static std::string g_cloneWanted;                                    // drops.ini extra_boat: the donor class of the extra boat (wm_boat_clone.h), TEST only
+static std::string g_extraTitle;                                    // drops.ini extra_boat_title: the extra boat's type label on the roster card (wm_boat_clone.h), TEST only
+static std::string g_extraModel;                                    // drops.ini extra_boat_model: an OBJ in BoatCrewMod\models that replaces the extra boat's hull look (wm_boat_clone.h), TEST only
+static float g_extraHp = 1.0f;                                      // drops.ini extra_boat_hp: hull HP multiplier of the extra boat (wm_boat_clone.h), TEST only
+static float g_extraCam = 0.0f;                                     // drops.ini extra_boat_camera: battle camera zoom-out factor of the extra boat (0 = its scale)
+static float g_extraScale = 1.0f;                                   // drops.ini extra_boat_scale: size of the extra boat (wm_boat_clone.h), TEST only
 static bool g_extraGrant = false;                                   // drops.ini extra_boat_grant (wm_boat_clone.h), TEST only
 static bool CrewVisKey(const std::string& k, const std::string& v) {
   if (k == "crew_talk") g_talkOn = atoi(v.c_str()) != 0;
@@ -496,6 +504,11 @@ static bool CrewVisKey(const std::string& k, const std::string& v) {
   else if (k == "crew_marker") g_crewMarker = atoi(v.c_str()) != 0;
   else if (k == "crew_aim_line") g_crewLine = atoi(v.c_str()) != 0;
   else if (k == "extra_boat") g_cloneWanted = v;                       // TEST only, not written to drops.ini by the mod
+  else if (k == "extra_boat_title") g_extraTitle = v;                  // TEST only
+  else if (k == "extra_boat_model") g_extraModel = v;                  // TEST only
+  else if (k == "extra_boat_hp") { g_extraHp = (float)atof(v.c_str()); if (!(g_extraHp >= 0.1f && g_extraHp <= 20.0f)) g_extraHp = 1.0f; }   // TEST only
+  else if (k == "extra_boat_camera") { g_extraCam = (float)atof(v.c_str()); if (!(g_extraCam >= 0.5f && g_extraCam <= 12.0f)) g_extraCam = 0.0f; }
+  else if (k == "extra_boat_scale") { g_extraScale = (float)atof(v.c_str()); if (!(g_extraScale >= 0.5f && g_extraScale <= 6.0f)) g_extraScale = 1.0f; }   // TEST only
   else if (k == "extra_boat_grant") g_extraGrant = atoi(v.c_str()) != 0;   // TEST only: own the extra boat for free
   else return false;
   return true;

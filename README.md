@@ -17,7 +17,7 @@ models, Rare and Elite enemy ships, and a crew that remembers its battles.
 - **Found guns:** 1 to 3 random effects each (Homing, Chaining, Flak, Deadeye, Skipping, Drum and over 20 more), colored tracers by rarity.
 - **Uniques:** named guns with fixed powers, one for nearly every gun, such as Hornet's Nest, The Ferryman and The Metronome.
 - **Thirteen more turret guns:** Twin Vickers K, Twin Type 93, 2 cm Flak 38, M4 Barge Buster, Twin DShK and more, each with its own model.
-- **Forty-six side-grades:** the 8.8 cm Flak 36, Pom-pom, Chicago Piano, T-34 turret, Katyushas, Boys AT rifle, the Long Lance torpedo and more.
+- **Forty-seven side-grades:** the 8.8 cm Flak 36, Pom-pom, eight-barrel pom-pom, Chicago Piano, T-34 turret, Katyushas, Boys AT rifle, the Long Lance torpedo and more.
 - **Found torpedoes:** Seeking, Swift or Dolphin-leaping torpedoes, plus Uniques such as Chomper, a hungry yellow ball that chomps its way in.
 - **Smoke pots and life rafts:** depth charge slot gear that lays a 150 m smoke screen or fetches your crew from the water.
 - **Rare and Elite enemies:** tougher ships with traits such as Armored, Swift, Long Boi or Chonker, each carrying a guaranteed gun.
@@ -371,7 +371,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
     slots, 2 + 2, 3 + 3 and 4 + 4 in the PT boats' torpedo slots, 2 + 2 and 4 + 4 on the sub chaser's K-guns, 2 + 2, 3 + 3 and
     4 + 4 on the PT-6's depth charge slot, and 4 + 4, 6 + 6 and 8 + 8 on the sub chaser's stern racks.
   Otherwise the left and right launchers always carry the same choice; that is how the game links them.
-- **Forty-two side-grades for the other slots (new in 0.9.0; the 8.8 cm Flak 36 is new in 0.9.6; 23 more are new in
+- **Forty-three side-grades for the other slots (new in 0.9.0; the QF 2-pdr Octuple is new in 0.9.13 and untested; the 8.8 cm Flak 36 is new in 0.9.6; 23 more are new in
   0.9.7 and only minimally tested: T-34 Turret 76 mm to Type 89 Knee Mortar in the table below).** Period guns that trade against a stock gun of the same
   slot, each with its own model on the stock gun's mount. Like the turret guns they are always in the slot's gun list,
   never wear out, and also drop as loot with random effects. A side-grade only shows in a slot that has its stock gun.
@@ -380,6 +380,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   | Gun | Slots | Trades against | Price | How it plays |
   |---|---|---|---|---|
   | QF 2-pdr Pom-pom | Heavy, Heavy+ | Bofors | +20% | Quad mount: twice the fire rate, 14-round belt, but scattered, slower shells |
+  | QF 2-pdr Octuple | Heavy, Heavy+ | Bofors | +120% | Eight barrels (new, untested): four times the fire rate, a 56-round belt, but softer, scattered shells and a long re-belt; crewed by two |
   | 3.7 cm Flak M42 | Heavy, Heavy+ | Bofors | same | Faster fire, 8-round clips, lighter shells: better against planes |
   | QF 6-pdr Molins | Heavy, Heavy+ | 3-inch | +15% | Autoloader: faster fire, flatter shells, far less blast |
   | 8.8 cm Flak 36 | Heavy, Heavy+ | 3-inch | +50% | The 88: heavier shell, bigger blast, longer reach, three rounds a load, fewer shells carried, slower rate |
@@ -472,6 +473,12 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
     still counted, so the marks are all there when you switch it back on.
 
 ## Changes
+
+- **0.9.13 (in progress, not released):**
+  - **New side-grade: QF 2-pdr Octuple**, the Royal Navy's eight-barrel pom-pom (mounting Mark VI) on the Bofors,
+    for Heavy and Heavy+ slots (a Discord suggestion). Four times the Bofors' fire rate from a 56-round belt, but softer,
+    scattered shells and a long re-belt. The real mount had a bigger crew; here the Bofors' two gunners work it. Also as
+    loot, with its own Unique: Eight Bells.
 
 - **0.9.12, Flak 30 and Solothurn:**
   - **Two new turret guns** on the Oerlikon: the **2 cm Flak 30** (the S-boats' naval C/30, the

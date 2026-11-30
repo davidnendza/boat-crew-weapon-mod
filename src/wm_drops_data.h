@@ -156,6 +156,8 @@ static const char* kDefaultDrops =
   "[template]\nlabel=1.1-inch Quad\nfamily=Heavy+ Weapon\nbase=40 mm Dual Bofors\nbuilt_from=1.1-inch Chicago Piano\nweight=0.3\n"
   "[template]\nlabel=2-pdr Single\nfamily=Heavy Weapon\nbase=40 mm Bofors\nbuilt_from=QF 2-pdr Single\nweight=0.3\n"
   "[template]\nlabel=2-pdr Single\nfamily=Heavy+ Weapon\nbase=40 mm Bofors\nbuilt_from=QF 2-pdr Single\nweight=0.3\n"
+  "[template]\nlabel=2-pdr Octuple\nfamily=Heavy Weapon\nbase=40 mm Bofors\nbuilt_from=QF 2-pdr Octuple\nweight=0.3\n"
+  "[template]\nlabel=2-pdr Octuple\nfamily=Heavy+ Weapon\nbase=40 mm Bofors\nbuilt_from=QF 2-pdr Octuple\nweight=0.3\n"
   "[template]\nlabel=SK C/30\nfamily=Heavy Weapon\nbase=40 mm Bofors\nbuilt_from=3.7 cm SK C/30\nweight=0.3\n"
   "[template]\nlabel=SK C/30\nfamily=Heavy+ Weapon\nbase=40 mm Bofors\nbuilt_from=3.7 cm SK C/30\nweight=0.3\n"
   "[template]\nlabel=Breda 37/54\nfamily=Heavy Weapon\nbase=40 mm Dual Bofors\nbuilt_from=Breda 37/54 Twin\nweight=0.3\n"
@@ -300,6 +302,7 @@ static const char* kDefaultDrops =
   // one for each side-grade of the second set, and the Flak 36
   "[unique]\nname=Tankograd\nbuilt_from=T-34 Turret 76 mm\nuses=8\nline=+100% damage on hits within 600 m\nline=+40% damage\nline=+50% fire rate\nflavor=Straight off the factory floor and into the river.\nfx.set.closeBonus=2\nfx.set.closeDist=600\nproj.mul.BaseDamage=1.4\nproj.mul.SplashDamageBase=1.4\nmul.roundsPerMinute=1.5\nmul.shotCooldown=0.667\n\n"
   "[unique]\nname=Ragtime\nbuilt_from=1.1-inch Chicago Piano\nuses=8\nline=+100% fire rate\nline=30% chance a shot uses no ammo\nline=+40% damage\nflavor=Four hands on the keys, and nobody misses a beat.\nmul.roundsPerMinute=2\nmul.shotCooldown=0.5\nfx.set.saveAmmo=0.3\nproj.mul.BaseDamage=1.4\nproj.mul.SplashDamageBase=1.4\n\n"
+  "[unique]\nname=Eight Bells\nbuilt_from=QF 2-pdr Octuple\nuses=8\nline=+100% belt\nline=30% chance a shot uses no ammo\nline=+40% damage\nline=reloads twice as fast\nflavor=Eight bells, and all's well.\nmul.MagSize=2\nmul.MaxAmmo=2\nfx.set.saveAmmo=0.3\nproj.mul.BaseDamage=1.4\nproj.mul.SplashDamageBase=1.4\nmul.reloadCooldown=0.5\n\n"
   "[unique]\nname=Dawn Patrol\nbuilt_from=QF 2-pdr Single\nuses=8\nline=+150% damage for its first magazine (at least 6 shots) each battle\nline=+50% fire rate\nline=reloads twice as fast\nflavor=First in, at first light.\nfx.set.salvo=2.5\nmul.roundsPerMinute=1.5\nmul.shotCooldown=0.667\nmul.reloadCooldown=0.5\n\n"
   "[unique]\nname=Meisterschuss\nbuilt_from=3.7 cm SK C/30\nuses=8\nline=50% chance of a x3 critical hit\nline=+50% damage on hits beyond 1000 m\nline=+50% shell speed\nflavor=One round, one hole.\nfx.set.critChance=0.5\nfx.set.critMult=3\nfx.set.longBonus=1.5\nfx.set.longDist=1000\nproj.mul.MuzzleVelocity=1.5\nproj.mul.MuzzleVelocityRealistic=1.5\n\n"
   "[unique]\nname=Gemelli\nbuilt_from=Breda 37/54 Twin\nuses=8\nline=hits mark a ship for 10 s: all your guns do +50% damage to it\nline=+50% fire rate\nline=+50% damage\nflavor=One points. The other one agrees.\nfx.set.mark=0.5\nfx.set.markTime=10\nmul.roundsPerMinute=1.5\nmul.shotCooldown=0.667\nproj.mul.BaseDamage=1.5\nproj.mul.SplashDamageBase=1.5\n\n"
