@@ -3,21 +3,21 @@
 // are written as a black-and-white GIF to BoatCrewMod\newsreels\.
 // Included from weaponmod.cpp after the kill cam (uses its helpers).
 // Planes: PlaneControllerAI.FixedUpdate is hooked to collect the live controllers; flightState 2 = Dive, 6 = Decease.
-// Camera: a disabled Camera with a kNrW x kNrH RenderTexture, drawn with Camera.Render() 20 times a second during a shot and
+// Camera: a disabled Camera with a kNrW x kNrH RenderTexture, drawn with Camera.Render() 10 times a second during a shot and
 // read back with Texture2D.ReadPixels (the texture overloads of AsyncGPUReadback are stripped from this build).
 #pragma once
 #include "gif_writer.h"
 #include "newsreel_tv.h"                                            // kNrTvHtml: the Newsreel TV page
 
 static const int kNrMaxFalls = 5, kNrMaxSwoops = 3;                   // plane caps per battle: falls alone could fill the film in two minutes
-static const int kNrW = 640, kNrH = 360, kNrMaxFrames = 1200;         // 60 s of film per battle at 20 frames/s
+static const int kNrW = 640, kNrH = 360, kNrMaxFrames = 1200;         // 120 s of film per battle at 10 frames/s
 
 struct NrApi {
   bool ok = false, tried = false;
   void *goCls = nullptr, *goCtor = nullptr, *addComp = nullptr, *camType = nullptr, *setEnabled = nullptr, *setFov = nullptr, *setNear = nullptr,
        *setFar = nullptr, *getFar = nullptr, *getMask = nullptr, *setMask = nullptr, *setTarget = nullptr, *render = nullptr, *camMain = nullptr,
        *compTr = nullptr, *trSetPR = nullptr, *trPos = nullptr, *rtCls = nullptr, *rtCtor = nullptr, *rtGetActive = nullptr, *rtSetActive = nullptr,
-       *texCls = nullptr, *texCtor = nullptr, *readPx = nullptr, *getRaw = nullptr, *dontDestroy = nullptr,
+       *texCls = nullptr, *texCtor = nullptr, *readPx = nullptr, *getRaw = nullptr, *getImg = nullptr, *dontDestroy = nullptr,
        *trUp = nullptr, *linecast = nullptr, *linecastHit = nullptr, *hitCollider = nullptr, *trIsChild = nullptr, *trParent = nullptr;   // optional: Linecast checks a deck camera spot, linecastHit names the blocker
   int ctrlPlane = -1, flight = -1, leTeam = -1, leAlive = -1;
 };
@@ -58,6 +58,7 @@ static void NewsreelInstall() {
       if (!strcmp(il2cpp_method_get_name(m), ".ctor") && il2cpp_method_get_param_count(m) == 4 &&
           TypeName(il2cpp_method_get_param(m, 2)) == "UnityEngine.TextureFormat" && TypeName(il2cpp_method_get_param(m, 3)) == "System.Boolean") { a.texCtor = m; break; }
     a.readPx = FindMethod(a.texCls, "ReadPixels", 3); a.getRaw = FindMethod(a.texCls, "GetRawTextureData", 0);
+    a.getImg = FindMethod(a.texCls, "GetWritableImageData", 1);       // optional: a pointer to the pixels, no managed array
   }
   if (tr) a.trUp = FindMethod(tr, "get_up", 0);
   void* phys = FindClass("UnityEngine", "Physics"); a.linecast = nullptr;
@@ -248,9 +249,12 @@ static DWORD WINAPI NrWriteThread(void* p) {
   } catch (...) { Log("newsreel: out of memory writing the GIF; this battle's film was dropped"); }
   delete f; return 0;
 }
+static int g_nrCapN = 0; static double g_nrCapSumMs = 0, g_nrCapWorstMs = 0;   // capture cost within the current shot
 static void NrEndShot(const char* why) {
-  DLog("newsreel: shot %d (%s) of '%s' ended (%s) after %.1f s; closest %.0f m; film now %d frames", g_nrShots, kNrKindName[g_nrShot.kind], g_nrShot.name.c_str(), why,
-      (GetTickCount() - g_nrShot.start) / 1000.0, g_nrShot.closest, (int)g_nrFilm.frames.size());
+  DLog("newsreel: shot %d (%s) of '%s' ended (%s) after %.1f s; closest %.0f m; film now %d frames; %d captures, %.1f ms each, worst %.1f ms",
+      g_nrShots, kNrKindName[g_nrShot.kind], g_nrShot.name.c_str(), why, (GetTickCount() - g_nrShot.start) / 1000.0, g_nrShot.closest,
+      (int)g_nrFilm.frames.size(), g_nrCapN, g_nrCapN ? g_nrCapSumMs / g_nrCapN : 0.0, g_nrCapWorstMs);
+  g_nrCapN = 0; g_nrCapSumMs = g_nrCapWorstMs = 0;
   Unpin(g_nrShot.h); g_nrShot = NrShot(); g_nrLastEnd = GetTickCount();
 }
 static void NrFinishBattle() {
@@ -325,7 +329,16 @@ static Q4 NrLookRotUp(V3 f, V3 u) {
   return q;
 }
 static DWORD g_nrExpoShot = 0; static float g_nrExpoW = 255, g_nrExpoG = 1;
+static void NrCaptureInner(V3 cam, V3 look, int delay, float fov, V3 up);
+// Timed: 11-30 battles had one 289-310 ms frame in the mod's timed hook in every window where a shot ended.
 static void NrCapture(V3 cam, V3 look, int delay, float fov, V3 up = { 0, 1, 0 }) {
+  LARGE_INTEGER f, t0, t1; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+  NrCaptureInner(cam, look, delay, fov, up);
+  QueryPerformanceCounter(&t1);
+  double ms = (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart;
+  g_nrCapN++; g_nrCapSumMs += ms; if (ms > g_nrCapWorstMs) g_nrCapWorstMs = ms;
+}
+static void NrCaptureInner(V3 cam, V3 look, int delay, float fov, V3 up) {
   NrApi& a = g_nr;
   Q4 q = NrLookRotUp({ look.x - cam.x, look.y - cam.y, look.z - cam.z }, up); void* pa[2] = { &cam, &q }; Invoke(a.trSetPR, g_nrCamTr, pa);
   void* fa0[1] = { &fov }; Invoke(a.setFov, g_nrCam, fa0);
@@ -341,9 +354,17 @@ static void NrCapture(V3 cam, V3 look, int delay, float fov, V3 up = { 0, 1, 0 }
   void* prev = Invoke(a.rtGetActive, nullptr); void* sa[1] = { g_nrRt }; Invoke(a.rtSetActive, nullptr, sa);
   float r[4] = { 0, 0, (float)kNrW, (float)kNrH }; int z = 0; void* ra[3] = { r, &z, &z }; Invoke(a.readPx, g_nrTex, ra);
   void* pv[1] = { prev }; Invoke(a.rtSetActive, nullptr, pv);
-  void* arr = Invoke(a.getRaw, g_nrTex);
-  if (!arr) { if (!g_nrCapLogged) { g_nrCapLogged = true; Log("newsreel: readback gave nothing; frame skipped"); } return; }
-  size_t len = *(size_t*)((char*)arr + 0x18); const uint8_t* px = (const uint8_t*)arr + 0x20;
+  // GetRawTextureData makes a new 0.9 MB managed array per frame (garbage for the GC); GetWritableImageData(0) points at
+  // the texture's own RGBA32 pixels instead. The array call stays as the fallback.
+  static int path = -1;
+  const uint8_t* px = nullptr; size_t len = 0; int used = 0;
+  if (a.getImg) { int fr = 0; void* fa[1] = { &fr }; void* bp = Invoke(a.getImg, g_nrTex, fa); if (bp && *(void**)((char*)bp + 0x10)) { px = *(const uint8_t**)((char*)bp + 0x10); len = (size_t)kNrW * kNrH * 4; used = 1; } }
+  if (!px) {
+    void* arr = Invoke(a.getRaw, g_nrTex);
+    if (!arr) { if (!g_nrCapLogged) { g_nrCapLogged = true; Log("newsreel: readback gave nothing; frame skipped"); } return; }
+    len = *(size_t*)((char*)arr + 0x18); px = (const uint8_t*)arr + 0x20;
+  }
+  if (path != used) { path = used; Log("newsreel: frames read %s", used ? "in place (GetWritableImageData, no garbage)" : "as a new array each frame (GetRawTextureData)"); }
   if (len < (size_t)kNrW * kNrH * 4) { if (!g_nrCapLogged) { g_nrCapLogged = true; Log("newsreel: readback gave %zu bytes, expected %d; frame skipped", len, kNrW * kNrH * 4); } return; }
   std::vector<uint8_t> g((size_t)kNrW * kNrH);
   for (int y = 0; y < kNrH; y++) {                                     // the texture's first row is the bottom one
@@ -715,9 +736,9 @@ static void NewsreelTick() {
   if (s.kind == kNrPlaneClose && !s.downAt && now - s.start > 4000 && s.closest > 800) { NrEndShot("it stayed far off"); return; }   // no 9 s of dots
   if (plane && !s.downAt && now - s.lastDive > 1500) { NrEndShot("it flew off"); return; }
   if ((int)g_nrFilm.frames.size() >= kNrMaxFrames) { NrEndShot("the film is full"); return; }
-  if (s.lastCap && now - s.lastCap < 50) return;
+  if (s.lastCap && now - s.lastCap < 100) return;                   // 10 frames/s: each frame is a 2nd scene render + a GPU-stalling ReadPixels (11-30: fps 28 -> 14 while filming)
   if (plane && s.downAt && !s.velOk && !s.gone && now - s.start < 400) return;   // chase: wait for the plane's heading
-  int delay = s.lastCap ? (int)(std::min)(20UL, (std::max)(3UL, (now - s.lastCap + 5) / 10)) : 5;
+  int delay = s.lastCap ? (int)(std::min)(20UL, (std::max)(3UL, (now - s.lastCap + 5) / 10)) : 10;
   s.lastCap = now;
   V3 cam, want, camUp = { 0, 1, 0 }; float manR = 0;
   if (plane && s.downAt) {

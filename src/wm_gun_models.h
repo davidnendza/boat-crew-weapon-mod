@@ -268,6 +268,7 @@ static void ApplyModel(void* mount, const Item& it) {
       if (shown++ < 4) DLog("gun model: part '%s' loaded with %s", NameOf(partT).c_str(), MaterialInfo(r).c_str());
       void* cur = Invoke(g_mapi.getMat, r);
       std::string cn = cur ? NameOf(cur) : std::string();
+      if (cn.compare(0, 3, "kd.") == 0) { ownMats++; continue; }    // a plain .mtl colour no game material has
       if (cn.compare(0, 5, "game.") == 0) {
         std::string alts = MatKey(cn.substr(5)); void* gmat = nullptr;
         for (size_t a = 0; a <= alts.size() && !gmat; ) {

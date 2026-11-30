@@ -49,7 +49,7 @@ $sounds = Join-Path $PSScriptRoot "sounds"
 if (Test-Path $sounds) {
   $sdst = Join-Path $game "BoatCrewMod\sounds"
   New-Item -ItemType Directory -Force $sdst | Out-Null
-  Copy-Item (Join-Path $sounds "*") $sdst -Force
+  Copy-Item (Join-Path $sounds "*") $sdst -Recurse -Force               # with sounds\organ (the organ's tunes)
 }
 
 $built = (Get-FileHash $src -Algorithm MD5).Hash

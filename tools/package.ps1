@@ -34,7 +34,7 @@ Copy-Item $dll $out
 Copy-Item (Join-Path $root "README.md") $out
 Copy-Item $license (Join-Path $out "LICENSE")
 Copy-Item (Join-Path $root "models\*") (Join-Path $out "BoatCrewMod\models")
-Copy-Item (Join-Path $root "sounds\*") (Join-Path $out "BoatCrewMod\sounds")
+Copy-Item (Join-Path $root "sounds\*") (Join-Path $out "BoatCrewMod\sounds") -Recurse
 
 Compress-Archive -Path (Join-Path $out "*") -DestinationPath $zip
 $files = (Get-ChildItem $out -Recurse -File).Count

@@ -275,12 +275,43 @@ static void* CamoSaveSwap(void* coll, void* arr) {
   if (++told <= 3) Log("hull camo: saved as Plain + %s=%s (a game without the mod loads it in Plain)", kCamoKey, kCamoSchemes[s].name);
   return na;
 }
+// The extra boat (wm_boat_clone.h) is saved as its donor class plus CustomParameter_MOD_BOAT = its own class, so a game
+// without the mod loads a stock boat. An entry in the dead list (%DEAD% in its name) keeps its own class: saved as the
+// donor it would mark the stock boat as lost.
+static void* BoatSaveSwap(void* coll, void* arr) {
+  if (g_extraClass.empty() || !g_xc.ok || CollClass(coll) != g_extraClass || CollName(coll).find("%DEAD%") != std::string::npos) return arr;
+  int n = ArrLen(arr);
+  void** el = (void**)ArrData(arr);
+  int at = -1, old = -1;
+  std::string keyName = std::string("CustomParameter_") + kBoatKey;
+  for (int i = 0; i < n; i++) {
+    if (!el[i]) return arr;
+    const char* nm = Str(*(void**)((char*)el[i] + g_cs.offPName));
+    if (!strcmp(nm, "Class")) at = i; else if (keyName == nm) old = i;
+  }
+  if (at < 0) return arr;
+  void* cls = CamoParam("Class", g_cloneWanted.c_str(), el[at]);
+  void* key = CamoParam(keyName.c_str(), g_extraClass.c_str(), el[at]);
+  int m = old >= 0 ? n : n + 1;
+  void* na = cls && key ? g_camo.arrayNew(g_cs.kParam, (size_t)m) : nullptr;
+  if (!na) return arr;
+  void** nel = (void**)ArrData(na);
+  for (int i = 0; i < n; i++) SetRef(na, &nel[i], i == at ? cls : i == old ? key : el[i]);   // same positions: setDataBlock reads them by index
+  if (old < 0) SetRef(na, &nel[n], key);
+  static int told = 0;
+  if (++told <= 3) Log("boat save: %s '%s' saved as %s + %s (a game without the mod loads the stock boat)", g_extraClass.c_str(), CollName(coll).c_str(), g_cloneWanted.c_str(), kBoatKey);
+  return na;
+}
 static void* Hooked_CollGetParams(void* coll, void* mi) {
-  static int faults = 0;
+  static int faults = 0, boatFaults = 0;
   void* arr = g_collGetParamsOrig(coll, mi);
   if (g_cs.on && faults < 5 && arr) {
     __try { arr = CamoSaveSwap(coll, arr); }
     __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults == 5) Log("hull camo: faults while saving; mod camos are saved by index again (a save from then on needs the mod)"); }
+  }
+  if (g_cs.on && boatFaults < 5 && arr && !g_extraClass.empty()) {
+    __try { arr = BoatSaveSwap(coll, arr); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { if (++boatFaults == 5) { g_boatSaveOk = false; Log("boat save: faults; the extra boat is off (the copy stays registered, so a save may hold its own class and need the mod)"); } }
   }
   return arr;
 }
@@ -581,7 +612,7 @@ static void HullCamoInstall() {
     bool found = s.kParam && s.offPName >= 0 && s.offPValue >= 0 && s.offPType >= 0 && s.offMain >= 0 && s.offParams >= 0 &&
                  s.getSlot && s.getCustom && s.removeCustom && s.inParent && s.collType && gmi;
     if (found && classInit) classInit(s.kColl);
-    if (found && PatchVtableEntry(s.kColl, gmi, (void*)&Hooked_CollGetParams, (void**)&g_collGetParamsOrig)) s.on = true;
+    if (found && PatchVtableEntry(s.kColl, gmi, (void*)&Hooked_CollGetParams, (void**)&g_collGetParamsOrig)) { s.on = true; g_boatSaveOk = true; }
     else Log("hull camo: the save hook failed (Parameter %p, getSlot %p, getCustomParameter %p, GetComponentInParent %p, getParameters %p); "
              "a mod camo is saved by index, so that save needs the mod to load", s.kParam, s.getSlot, s.getCustom, s.inParent, gmi);
   }

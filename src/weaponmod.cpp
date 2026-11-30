@@ -111,6 +111,7 @@ static void DLog(const char* fmt, ...) {
 #include "wm_kill_cam.h"
 #include "wm_torpedoes.h"
 #include "wm_utility_gear.h"
+#include "wm_midi.h"                                                 // reads the Chicago Organ's .mid tunes
 #include "wm_torp_looks.h"
 #include "newsreel.h"                                                // battle newsreel: a second camera films plane dives into a GIF
 #include "wm_helm_view.h"                                            // Insert in battle: ride along in the helmsman's head

@@ -20,17 +20,17 @@ static int g_seekSteered = 0;
 static void* NearestOtherEnemyShip(const float* at, void* exclude, float radius, V3* posOut, bool ground);
 
 // What kind of entity: surface = a CombatEntity that is not a Plane (ships and ground targets). Cached per class.
-struct EntityKind { bool surface, ship; };
+struct EntityKind { bool surface, ship, plane; };
 static EntityKind KindOf(void* ent) {
   static void *ceClass = nullptr, *planeClass = nullptr, *shipClass = nullptr;
   static std::unordered_map<void*, EntityKind> kinds;
   if (!ceClass) { ceClass = FindClass("Core", "CombatEntity"); planeClass = FindClass("Core", "Plane"); shipClass = FindClass("Core", "Ship"); }
-  void* k = ent ? il2cpp_object_get_class(ent) : nullptr; if (!k) return { false, false };
+  void* k = ent ? il2cpp_object_get_class(ent) : nullptr; if (!k) return { false, false, false };
   auto s = kinds.find(k);
   if (s == kinds.end()) {
     bool ce = false, plane = false, ship = false;
     for (void* p = k; p; p = il2cpp_class_get_parent(p)) { if (p == ceClass) ce = true; if (p == planeClass) plane = true; if (p == shipClass) ship = true; }
-    s = kinds.emplace(k, EntityKind{ ce && !plane, ship }).first;
+    s = kinds.emplace(k, EntityKind{ ce && !plane, ship, ce && plane }).first;
   }
   return s->second;
 }
@@ -71,13 +71,14 @@ static HashSetLayout HashSetLayoutOf(void* k) {
 struct EnemyAt { void* ent; V3 pos; bool ship; };
 static int g_enemyListState = 0, g_offLeAlive = -1;                  // state: 0 not read yet, 1 ready, -1 missing pieces
 static std::vector<EnemyAt> g_enemiesUnder;                          // the same read's ships below the water (LiveEntity.underwater)
+static std::vector<EnemyAt> g_enemyPlanes;                           // and its live enemy planes (only the Orbital aims at them)
 // Live enemies on the surface (shells, call-ins, the kill cam); LiveEnemiesAndSubs() adds the submerged ones for torpedoes.
 static const std::vector<EnemyAt>& LiveEnemies() {
   static std::vector<EnemyAt> list; static LARGE_INTEGER readAt = {};
   static int offSlots = -1, offLast = -1, offVal = -1, elemSize = 0, offTeam = -1, offUnder = -1;
   static void *fReg = nullptr, *mTr = nullptr, *mPos = nullptr;
   if (readAt.QuadPart && PerfMs(readAt) < 10.0) return list;
-  QueryPerformanceCounter(&readAt); list.clear(); g_enemiesUnder.clear();
+  QueryPerformanceCounter(&readAt); list.clear(); g_enemiesUnder.clear(); g_enemyPlanes.clear();
   if (g_enemyListState == 0) {
     void* le = FindClass("Core", "LiveEntity"); fReg = le ? il2cpp_class_get_field_from_name(le, "register") : nullptr;
     void* set = nullptr; if (fReg) il2cpp_field_static_get_value(fReg, &set);
@@ -103,9 +104,10 @@ static const std::vector<EnemyAt>& LiveEnemies() {
     void* ent = *(void**)((char*)arr + 0x20 + (size_t)i * elemSize + offVal);
     if (!ent || ent == me || *(int*)((char*)ent + offTeam) == myTeam || !*(bool*)((char*)ent + g_offLeAlive)) continue;
     bool under = offUnder >= 0 && *(bool*)((char*)ent + offUnder);
-    EntityKind kd = KindOf(ent); if (!kd.surface || (under && !kd.ship)) continue;
+    EntityKind kd = KindOf(ent); if (!kd.plane && (!kd.surface || (under && !kd.ship))) continue;
     void* tr = Invoke(mTr, ent); void* pb = tr ? Invoke(mPos, tr) : nullptr; if (!pb) continue;
     V3 q = *(V3*)((char*)pb + 0x10); if (q.y < -5000) continue;
+    if (kd.plane) { g_enemyPlanes.push_back({ ent, q, false }); continue; }
     (under ? g_enemiesUnder : list).push_back({ ent, q, kd.ship });
   }
   return list;
@@ -117,6 +119,16 @@ static const std::vector<EnemyAt>& LiveEnemiesAndSubs() {
   return all;
 }
 
+// The nearest live enemy plane within radius (from the same register read as LiveEnemies).
+static void* NearestEnemyPlane(const float* at, float radius, V3* posOut) {
+  LiveEnemies();
+  void* best = nullptr; float bestD = radius * radius;
+  for (const EnemyAt& e : g_enemyPlanes) {
+    float d = (e.pos.x - at[0]) * (e.pos.x - at[0]) + (e.pos.y - at[1]) * (e.pos.y - at[1]) + (e.pos.z - at[2]) * (e.pos.z - at[2]);
+    if (d < bestD) { bestD = d; best = e.ent; *posOut = e.pos; }
+  }
+  return best;
+}
 // The nearest live enemy ship or ground target within radius, other than exclude.
 static void* NearestEnemyTarget(const float* at, float radius, V3* posOut, void* exclude = nullptr) {
   const std::vector<EnemyAt>& es = LiveEnemies();

@@ -9,6 +9,7 @@ struct Fmod3D { FmodVec pos, vel, fwd, up; };
 struct FmodApi {
   bool tried = false, ok = false; DWORD lastTry = 0;
   void *studio = nullptr, *core = nullptr, *chomp = nullptr, *gulp = nullptr, *boom = nullptr;   // boom: guns with fx kick
+  void* organ = nullptr;                                             // the Chicago Organ's note (D4), pitched per note
   int (*createSound)(void*, const char*, unsigned, void*, void**) = nullptr;
   int (*playSound)(void*, void*, void*, int, void**) = nullptr;
   int (*set3D)(void*, const FmodVec*, const FmodVec*) = nullptr;
@@ -22,7 +23,7 @@ struct FmodApi {
   int (*setListener)(void*, int, const FmodVec*, const FmodVec*, const FmodVec*, const FmodVec*) = nullptr;
   int (*param)(void*, const char*, float*, float*) = nullptr;
   int (*position)(void*, unsigned*, unsigned) = nullptr;             // FMOD_Channel_GetPosition (optional)
-  std::string sfxParam;
+  std::string sfxParam, masterParam;                                   // the effects and master volume sliders' Studio parameters
 };
 static FmodApi g_fm;
 static bool FmodReady() {
@@ -58,6 +59,8 @@ static bool FmodReady() {
   int r1 = a.createSound(a.core, (dir + "chomp.wav").c_str(), 0x10 | 0x2 | 0x100 | 0x400000, nullptr, &a.chomp);   // 3D, loop, sample, linear-square rolloff
   int r2 = a.createSound(a.core, (dir + "gulp.wav").c_str(), 0x10 | 0x1 | 0x100 | 0x400000, nullptr, &a.gulp);
   int r3 = a.createSound(a.core, (dir + "boom.wav").c_str(), 0x10 | 0x1 | 0x100 | 0x400000, nullptr, &a.boom);
+  int r4 = a.createSound(a.core, (dir + "organ.wav").c_str(), 0x10 | 0x1 | 0x100 | 0x400000, nullptr, &a.organ);
+  if (r4 != 0) a.organ = nullptr;
   if (r1 != 0) a.chomp = nullptr;
   if (r2 != 0) a.gulp = nullptr;
   if (r3 != 0) a.boom = nullptr;
@@ -75,21 +78,27 @@ static bool FmodReady() {
       float v = -1, fv = -1; if (a.param && !nm.empty()) a.param(a.studio, nm.c_str(), &v, &fv);
       char b[96]; snprintf(b, sizeof b, "%s'%s' %.2f/%.2f", names.empty() ? "" : ", ", nm.c_str(), v, fv); names += b;
       if (i == 1) a.sfxParam = nm;
+      if (nm.find("Master") != std::string::npos) a.masterParam = nm;
     }
   }
-  a.ok = a.chomp || a.gulp || a.boom;
-  Log("chomper sound: %s (chomp.wav %s, gulp.wav %s, boom.wav %s; volume sliders %s; effects volume from '%s')", a.ok ? "ready" : "the sound files did not load",
+  a.ok = a.chomp || a.gulp || a.boom || a.organ;
+  Log("chomper sound: %s (chomp.wav %s, gulp.wav %s, boom.wav %s, organ.wav %s; volume sliders %s; effects volume from '%s')", a.ok ? "ready" : "the sound files did not load",
       (r1 ? "FMOD error " + std::to_string(r1) : std::string("loaded")).c_str(), (r2 ? "FMOD error " + std::to_string(r2) : std::string("loaded")).c_str(),
-      (r3 ? "FMOD error " + std::to_string(r3) : std::string("loaded")).c_str(),
-      names.empty() ? "not found" : names.c_str(), a.sfxParam.empty() ? "nothing, full volume" : a.sfxParam.c_str());
+      (r3 ? "FMOD error " + std::to_string(r3) : std::string("loaded")).c_str(), (r4 ? "FMOD error " + std::to_string(r4) : std::string("loaded")).c_str(),
+      names.empty() ? "not found" : names.c_str(), a.sfxParam.empty() ? "nothing, full volume" : (a.sfxParam + (a.masterParam.empty() ? std::string(" (no master slider found)") : " x '" + a.masterParam + "'")).c_str());
   a.lastTry = 0;
   return a.ok;
 }
-static float FmodVolume() {
+// The game's effects slider times its master slider, 0..1: our channels play on the core system, outside the Studio
+// buses those sliders scale, so every sound the mod plays itself must take both.
+static float SliderValue(const std::string& name) {
   float v = 1, fv = 1;
-  if (!g_fm.sfxParam.empty() && g_fm.param && g_fm.param(g_fm.studio, g_fm.sfxParam.c_str(), &v, &fv) == 0) v = fv > 1.5f ? fv / 100 : fv;
-  return (float)(v < 0 ? 0 : v > 1 ? 1 : v) * (float)g_chompVolume;
+  if (name.empty() || !g_fm.param || g_fm.param(g_fm.studio, name.c_str(), &v, &fv) != 0) return 1;
+  v = fv > 1.5f ? fv / 100 : fv;
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
+static float SfxSlider() { return SliderValue(g_fm.sfxParam) * SliderValue(g_fm.masterParam); }
+static float FmodVolume() { return SfxSlider() * (float)g_chompVolume; }
 static void FmodListener() {
   Fmod3D l = {}; FmodVec atten = {};
   if (g_fm.studioListener(g_fm.studio, 0, &l, &atten) == 0) g_fm.setListener(g_fm.core, 0, &l.pos, &l.vel, &l.fwd, &l.up);
@@ -101,14 +110,155 @@ static void* FmodPlay(void* sound, V3 p, float vol) {
   g_fm.minMax(ch, 40, 900); g_fm.set3D(ch, &pos, &vel); g_fm.volume(ch, vol); g_fm.paused(ch, 0);
   return ch;
 }
-// The kick guns' boom (GfxKick), on top of the gun's own sound; follows the effects slider but not chomp_volume.
+// The kick guns' boom (GfxKick), on top of the gun's own sound; follows the effects and master sliders but not chomp_volume.
 static void PlayBoom(V3 p) {
   if (!FmodReady() || !g_fm.boom) return;
   FmodListener();
-  float v = 1, fv = 1;
-  if (!g_fm.sfxParam.empty() && g_fm.param && g_fm.param(g_fm.studio, g_fm.sfxParam.c_str(), &v, &fv) == 0) v = fv > 1.5f ? fv / 100 : fv;
-  void* ch = FmodPlay(g_fm.boom, p, v < 0 ? 0 : v > 1 ? 1 : v);
+  void* ch = FmodPlay(g_fm.boom, p, SfxSlider());
   if (ch) g_fm.minMax(ch, 150, 3000);                                   // loud a long way off
+}
+
+// The Chicago Organ (fx organ, an Unusual): all organs in the battle play one tune at a time together on organ.wav
+// (one full-organ D4, tools/make_organ_wav.py) pitched to each note. The tunes are the .mid files in
+// BoatCrewMod\sounds\organ, by file name, read again at each battle's first organ shot (wm_midi.h: the top line, one note
+// per shot); with none there, the built-in Ode to Joy (kOde, tools/organ_tunes.py --c, which also writes it as
+// ode_to_joy.mid). The medley goes round and round, keeping its place all battle. The organ that fires first leads:
+// each of its shots plays the next note, so its fire rate is the tempo. Each other organ still firing plays the same
+// note kOrganEchoMs later per place in line (the order they first fired), a chorus; their own shots make no sound. A
+// leader silent for kOrganLeadMs (game time) hands the tune to the next organ that fires, and our own organs take the
+// lead from another player's. Notes ring on into the next (the church tail); the oldest of kOrganRing per gun is
+// stopped. Other players' organs join the band here too (sound only, no stats; each machine plays its own folder).
+static const unsigned char kOde[][4] = { { 66 }, { 66 }, { 67 }, { 69 }, { 69 }, { 67 }, { 66 }, { 64 }, { 62 }, { 62 }, { 64 }, { 66 }, { 66 }, { 64 }, { 64 }, { 66 }, { 66 }, { 67 }, { 69 }, { 69 }, { 67 }, { 66 }, { 64 }, { 62 }, { 62 }, { 64 }, { 66 }, { 64 }, { 62 }, { 62 }, { 64 }, { 64 }, { 66 }, { 62 }, { 64 }, { 66 }, { 67 }, { 66 }, { 62 }, { 64 }, { 66 }, { 67 }, { 66 }, { 64 }, { 62 }, { 64 }, { 57 }, { 66 }, { 66 }, { 67 }, { 69 }, { 69 }, { 67 }, { 66 }, { 64 }, { 62 }, { 62 }, { 64 }, { 66 }, { 64 }, { 62 }, { 62 } };
+struct OrganTune { std::string name; std::vector<std::array<unsigned char, 4>> ev; };
+static std::vector<OrganTune> g_organTunes;                           // this battle's medley, never empty once loaded
+static const size_t kOrganMaxFiles = 64, kOrganMaxBytes = 4u << 20;
+static void OrganLoadTunes() {
+  std::vector<OrganTune> tunes; std::string dir = g_folder + "\\sounds\\organ", list;
+  std::vector<std::string> files;
+  WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
+  if (h != INVALID_HANDLE_VALUE) {
+    do {
+      std::string f = fd.cFileName; size_t dot = f.rfind('.');
+      std::string ext = dot == std::string::npos ? "" : f.substr(dot);
+      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (_stricmp(ext.c_str(), ".mid") == 0 || _stricmp(ext.c_str(), ".midi") == 0)) files.push_back(f);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+  }
+  std::sort(files.begin(), files.end(), [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+  static std::string s_sig;                                            // names, sizes and times: read again only when they change
+  std::string sig;
+  for (auto& f : files) {
+    WIN32_FILE_ATTRIBUTE_DATA a = {};
+    if (GetFileAttributesExA((dir + "\\" + f).c_str(), GetFileExInfoStandard, &a))
+      sig += f + "|" + std::to_string(a.nFileSizeLow) + "|" + std::to_string(a.ftLastWriteTime.dwLowDateTime) + "|" + std::to_string(a.ftLastWriteTime.dwHighDateTime) + ";";
+  }
+  if (!g_organTunes.empty() && sig == s_sig) return;
+  s_sig = sig;
+  if (files.size() > kOrganMaxFiles) { list += "only the first " + std::to_string(kOrganMaxFiles) + " files; "; files.resize(kOrganMaxFiles); }
+  for (auto& f : files) {
+    std::string why; MidiTune m;
+    FILE* fp = fopen((dir + "\\" + f).c_str(), "rb");
+    if (!fp) why = "cannot open";
+    else {
+      std::vector<unsigned char> d; unsigned char buf[8192]; size_t got;
+      while ((got = fread(buf, 1, sizeof buf, fp)) > 0 && d.size() <= kOrganMaxBytes) d.insert(d.end(), buf, buf + got);
+      fclose(fp);
+      if (d.size() > kOrganMaxBytes) why = "bigger than 4 MB";
+      else if (!MidiRead(d, m)) why = m.error;
+    }
+    char b[400];
+    if (why.empty()) snprintf(b, sizeof b, "%s'%s' %zu notes from '%s' (1 of %d parts%s%s)", list.empty() ? "" : ", ", f.c_str(), m.ev.size(), m.part.c_str(), m.parts,
+                              m.drums ? ", drums left out" : "", m.shift ? (m.shift > 0 ? ", moved up an octave or more" : ", moved down an octave or more") : "");
+    else snprintf(b, sizeof b, "%s'%s' skipped: %s", list.empty() ? "" : ", ", f.c_str(), why.c_str());
+    list += b;
+    if (why.empty()) tunes.push_back({ f.substr(0, f.rfind('.')), m.ev });
+  }
+  if (tunes.empty()) {
+    OrganTune t{ "Ode to Joy (built in)", {} };
+    for (auto& e : kOde) t.ev.push_back({ e[0], e[1], e[2], e[3] });
+    tunes.push_back(t);
+    list += std::string(list.empty() ? "" : "; ") + "no usable .mid file in " + dir + ", so the built-in Ode to Joy";
+  }
+  static std::string s_last;                                           // logged when the folder changes, debug=0 too
+  if (list != s_last) { Log("chicago organ: tunes: %s", list.c_str()); s_last = list; }
+  g_organTunes.swap(tunes);
+}
+static const int kOrganRing = 5;                                      // notes left ringing per gun (more piled up too loud)
+static const float kOrganGain = 0.45f, kOrganChordGain = 0.3f;        // organ.wav is normalised near full scale
+static const float kOrganEchoGain = 0.8f;                             // the chorus a little under the leader
+static const DWORD kOrganLeadMs = 400;                                // > the 250 ms between the organ's shots, at game speed 1
+static const DWORD kOrganEchoMs = 80;                                 // 2nd organ 80 ms behind, 3rd 160 ms
+static const int kOrganVoices = 3;                                    // a 4th at 240 ms would land on the next note: silent
+struct OrganBand { void* lead = nullptr; int piece = 0, next = 0, joined = 0, voices = 1; bool started = false; };
+struct OrganEcho { DWORD at; void* mount; unsigned char ev[4]; };
+static OrganBand g_organ;                                              // the shared place in the medley, per battle
+static std::vector<OrganEcho> g_organEchoes;                           // chorus notes waiting for their moment
+static void OrganPlay(UnusualCfg& c, UnuStats* st, const unsigned char* ev, float gain);
+static void OrganNote(UnusualCfg& c, UnuStats* st, const float* p, void* mount) {
+  if (!FmodReady() || !g_fm.organ) { if (st) st->organSilent++; return; }
+  DWORD now = GetTickCount();
+  DWORD leadMs = (DWORD)(kOrganLeadMs / (std::max)(GameTimeScale(), 0.05f));   // the kill cam's slow motion spaces the shots out
+  if (!c.organOrder) c.organOrder = ++g_organ.joined;
+  c.organLast = now; c.organLocal = st != nullptr; c.organPos[0] = p[0]; c.organPos[1] = p[1]; c.organPos[2] = p[2];
+  if (g_organ.lead != mount) {
+    auto l = g_organ.lead ? g_unuCfg.find(g_organ.lead) : g_unuCfg.end();
+    if (l != g_unuCfg.end() && now - l->second.organLast <= leadMs && (l->second.organLocal || !st)) return;   // the leader is playing: this organ echoes it (ours outrank another player's)
+    if (!g_organ.started) { OrganLoadTunes(); Log("chicago organ: '%s' strikes up the medley (%zu tunes)", StripTags(NameOf(mount)).c_str(), g_organTunes.size()); }
+    else DLog("chicago organ: '%s' takes the lead (%s, note %d)", StripTags(NameOf(mount)).c_str(), g_organTunes[g_organ.piece].name.c_str(), g_organ.next + 1);
+    g_organ.started = true; g_organ.lead = mount;
+    if (st) st->organLeads++;
+  }
+  FmodListener();
+  const OrganTune& tune = g_organTunes[g_organ.piece];
+  if (g_organ.next == 0) DLog("chicago organ: '%s' plays %s", StripTags(NameOf(mount)).c_str(), tune.name.c_str());
+  const unsigned char* ev = tune.ev[g_organ.next].data();
+  if (++g_organ.next >= (int)tune.ev.size()) { g_organ.next = 0; g_organ.piece = (g_organ.piece + 1) % (int)g_organTunes.size(); if (st) st->organPieces++; }
+  OrganPlay(c, st, ev, 1.0f);
+  std::vector<std::pair<int, void*>> band;                             // the chorus: the other organs still firing
+  for (auto& e : g_unuCfg)
+    if (e.first != mount && e.second.organ && e.second.organOrder && now - e.second.organLast <= leadMs) band.push_back({ e.second.organOrder, e.first });
+  std::sort(band.begin(), band.end());
+  int voices = 1 + (int)(band.size() < (size_t)kOrganVoices - 1 ? band.size() : (size_t)kOrganVoices - 1);
+  if (voices > g_organ.voices) {                                       // once per battle per size, debug=0 too
+    g_organ.voices = voices;
+    Log("chicago organ: the chorus is %d organs: '%s' leads, %d more echo it %u ms apart%s", voices, StripTags(NameOf(mount)).c_str(), voices - 1, (unsigned)kOrganEchoMs,
+        band.size() + 1 > (size_t)kOrganVoices ? " (more organs are firing: they stay quiet)" : "");
+  }
+  for (size_t i = 0; i < band.size() && (int)i + 1 < kOrganVoices; i++) {
+    OrganEcho e{ now + (DWORD)(i + 1) * kOrganEchoMs, band[i].second, {} };
+    memcpy(e.ev, ev, 4); g_organEchoes.push_back(e);
+  }
+}
+static void OrganEchoTick() {                                          // every frame from UnusualTick
+  if (g_organEchoes.empty()) return;
+  DWORD now = GetTickCount(); bool listener = false;
+  for (size_t i = 0; i < g_organEchoes.size();) {
+    OrganEcho e = g_organEchoes[i];
+    if ((int)(now - e.at) < 0) { i++; continue; }
+    g_organEchoes[i] = g_organEchoes.back(); g_organEchoes.pop_back();
+    auto c = g_unuCfg.find(e.mount);
+    if (c == g_unuCfg.end() || !FmodReady() || !g_fm.organ) continue;
+    if (!listener) { FmodListener(); listener = true; }
+    UnuStats* st = c->second.organLocal ? &StatsOf(e.mount) : nullptr;
+    OrganPlay(c->second, st, e.ev, kOrganEchoGain);
+    if (st) st->organEchoes++;
+  }
+}
+static void OrganBattleOver() { g_organ = {}; g_organEchoes.clear(); }
+static void OrganPlay(UnusualCfg& c, UnuStats* st, const unsigned char* ev, float gain) {
+  float vol = SfxSlider() * gain * (ev[1] ? kOrganChordGain : kOrganGain);   // a chord's notes together, not four times as loud
+  FmodVec pos = { c.organPos[0], c.organPos[1], c.organPos[2] }, vel = {};
+  for (int k = 0; k < 4 && ev[k]; k++) {
+    void*& slot = c.organCh[c.organChi]; c.organChi = (c.organChi + 1) % kOrganRing;
+    if (slot) g_fm.stop(slot);                                         // a channel that already ended just returns an error
+    slot = nullptr;
+    void* ch = nullptr;
+    if (g_fm.playSound(g_fm.core, g_fm.organ, nullptr, 1, &ch) != 0 || !ch) { if (st) st->organSilent++; continue; }
+    g_fm.pitch(ch, powf(2.0f, (ev[k] - 62) / 12.0f));                 // organ.wav is D4 (MIDI 62)
+    g_fm.minMax(ch, 60, 2500); g_fm.set3D(ch, &pos, &vel); g_fm.volume(ch, vol); g_fm.paused(ch, 0);
+    slot = ch;
+    if (st) st->organNotes++;
+  }
 }
 
 // The model a found torpedo shows in place of its own (TorpRun.look): 1 Chomper, 2 Chompette (two jaws), 3 the Sneaking

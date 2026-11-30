@@ -1,0 +1,21 @@
+newmtl game.Bofors_Gun_Blue|Dark_MG_Metal
+Kd 0.550 0.550 0.550
+
+newmtl game.Dark_MG_Metal
+Kd 0.300 0.310 0.330
+
+newmtl game.Ammo|Metal_Brass|Crew_Bandolier
+Kd 0.780 0.620 0.320
+
+newmtl kd.shell_green
+Kd 0.240 0.360 0.200
+
+newmtl kd.tip_red
+Kd 0.620 0.140 0.100
+
+newmtl kd.gun_black
+Kd 0.070 0.070 0.080
+
+newmtl kd.brass_band
+Kd 0.800 0.620 0.250
+
