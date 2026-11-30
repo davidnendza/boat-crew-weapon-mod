@@ -436,7 +436,8 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 - **Your own guns.** You can add hand-made guns to `BoatCrewMod\weapons.ini`. The file starts with commented-out
   examples; remove the `#` in front of an example's lines to try it. `sound_from=<stock gun>` (for example
   `sound_from=25 mm Type96`) makes a gun fire with another gun's sounds; the names are the `base=` names in
-  `weaponmod.log` or the file names in `Boat Crew_Data\GameData\Definitions\Dump\Guns`.
+  `weaponmod.log` or the file names in `Boat Crew_Data\GameData\Definitions\Dump\Guns` (the game writes them at launch
+  when that folder is missing or empty; delete the `Dump` folder to get fresh ones, at the cost of one slow launch).
   `projectile_from=<stock gun>` makes it fire copies of that gun's shells (its `proj.*` edits then change those),
   `elevation=<down>,<up>` limits the barrel to those angles in degrees (`elevation=-5,30`: 5 below level to 30 up;
   crew and automatic fire skip targets outside them) and `crew_offset=<x>,<y>,<z>` moves the crew's spots and hand
