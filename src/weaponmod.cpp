@@ -440,7 +440,20 @@ static DWORD WINAPI StallWatchThread(LPVOID) {
 // Definitions/Dump. Each blocks a pool thread, so for up to 2 min the pool is starved, and a save loaded then waits on
 // Task.Delay(25) for the world read (75 s instead of 2). A ret at its first byte skips the dump; old Dump files stay.
 // The call is a direct jump, so the MethodInfo swap used elsewhere would miss it, and it must land before Awake runs.
+// Modders read those files, so the game still writes them when Dump\Guns holds no non-empty file (deleting Dump refreshes it).
+static bool GameDumpPresent() {
+  char p[MAX_PATH]; GetModuleFileNameA(nullptr, p, MAX_PATH);
+  char* slash = strrchr(p, '\\'); if (slash) *slash = 0;
+  strncat_s(p, "\\Boat Crew_Data\\GameData\\Definitions\\Dump\\Guns\\*.BCI", _TRUNCATE);
+  WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(p, &fd);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  bool any = false;
+  do any = fd.nFileSizeLow > 0 || fd.nFileSizeHigh > 0; while (!any && FindNextFileA(h, &fd));   // the game leaves 0-byte files if closed mid-dump
+  FindClose(h);
+  return any;
+}
 static void SkipGameDump() {
+  if (!GameDumpPresent()) { Log("slow load fix: no Definitions/Dump files yet, so the game writes them this launch (a save loaded in the first minute or two may load slowly)"); return; }
   static const unsigned char kStart[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x80, 0x3D };
   unsigned char* p = (unsigned char*)g_ga + 0x6FAAB0;                 // its RVA in the GameAssembly.dll of 2026-10-01
   __try {
