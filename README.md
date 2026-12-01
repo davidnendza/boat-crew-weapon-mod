@@ -92,6 +92,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 - [Uninstall](#uninstall)
 - [Settings (`BoatCrewMod\drops.ini`)](#settings-boatcrewmoddropsini)
 - [Enemy settings (`BoatCrewMod\enemies.ini`)](#enemy-settings-boatcrewmodenemiesini)
+- [Content packs (`BoatCrewMod\packs`)](#content-packs-boatcrewmodpacks)
 - [Custom gun models (experimental)](#custom-gun-models-experimental)
 - [Reporting problems](#reporting-problems)
 - [Source and license](#source-and-license) (forks and pull requests welcome)
@@ -961,6 +962,44 @@ shots), `scale_x` (width), `scale_y` (height), `scale_z` (length), `rp`, `elite_
 `blast_radius` (the ship explodes when it sinks and hurts your side within that many metres), and `armed=1` (the ship
 carries the gun it will drop, and its own guns fire with that gun's effects). Add your own the same way.
 Two traits that resize the same direction never go on one ship.
+
+## Content packs (`BoatCrewMod\packs`)
+
+A content pack is an `.ini` file in `BoatCrewMod\packs` that adds guns, effects and Uniques without touching your
+`drops.ini`. Use the same `[template]`, `[affix]` and `[unique]` sections as `drops.ini`. Packs are read after
+`drops.ini`, in file name order.
+Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](docs/CONTENT-PACKS.md).
+
+- An `[affix]` or `[unique]` with the same `name` as an existing one replaces it, so a pack can rebalance a built-in
+  effect or Unique. Uniques you already found take the new effects and text at the next start (their model and base
+  gun stay). An effect or Unique you switched off with `weight=0` stays off. A broken block replaces nothing.
+- `[drops]` settings in a pack are ignored; they belong in your own `drops.ini`.
+- Removing a pack is safe. Guns you already found keep their stats. A found Unique the pack added keeps its stats; one
+  the pack replaced goes back to the built-in version.
+- `BoatCrewMod\weaponmod.log` lists every pack it read, what each added or replaced, and any key or section it did not
+  know.
+
+A small pack, `BoatCrewMod\packs\example.ini`:
+
+```ini
+[affix]
+name=Hasty
+kind=good
+not_families=Rockets
+roll=1.10-1.30
+weight=1
+text={pct}% fire rate
+mul.roundsPerMinute=$r
+mul.shotCooldown=1/$r
+
+[unique]
+name=Second Wind
+base=M3 37 mm AT
+uses=8
+line=kills refill all of its ammo
+flavor=Never quite empty.
+fx.set.killAmmo=1
+```
 
 ## Custom gun models (experimental)
 

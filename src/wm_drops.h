@@ -401,6 +401,7 @@ static void MigrateDrops(const std::string& path) {
   Log("drops.ini: added %s", names.c_str());
 }
 
+static std::string g_dropsFile = "drops.ini";                          // the file being read, for log lines: drops.ini or packs\<name>.ini
 static void UniqueKey(UniqueDef& u, const std::string& k, const std::string& v) {
   if (k == "name") u.name = v; else if (k == "base") u.base = v; else if (k == "flavor") u.flavor = v; else if (k == "line") u.lines.push_back(v);
   else if (k == "weight") u.weight = atof(v.c_str()); else if (k == "uses") u.uses = atoi(v.c_str()); else if (k == "fragment_from") u.fragmentFrom = v;
@@ -410,7 +411,7 @@ static void UniqueKey(UniqueDef& u, const std::string& k, const std::string& v) 
   else if (k == "model_keep") u.modelKeep = SplitList(v);
   else if (k == "sound_from") u.soundFrom = v;
   else if (k == "built_from") u.builtFrom = v;
-  else { Op tmp; if (ParseOpKey(k, &tmp)) u.ops.push_back({ k, v }); else Log("drops.ini: unknown unique key '%s'", k.c_str()); }
+  else { Op tmp; if (ParseOpKey(k, &tmp)) u.ops.push_back({ k, v }); else Log("%s: unknown unique key '%s'", g_dropsFile.c_str(), k.c_str()); }
 }
 extern const char* kUnusualDefs;
 // The Unusual guns are built in (see kUnusualDefs), parsed like [unique] blocks.
@@ -539,27 +540,19 @@ static bool FemaleKey(const std::string& k, const std::string& v) {
   int x = atoi(v.c_str()); g_femalePct = x < 0 ? 0 : (x > 100 ? 100 : x);
   return true;
 }
-static void LoadDrops() {
-  std::string path = g_folder + "\\drops.ini";
-  MigrateDrops(path);
-  FILE* f = fopen(path.c_str(), "r");
-  if (!f) {
-    f = fopen(path.c_str(), "w");
-    if (f) { fputs(kDefaultDrops, f); fclose(f); }
-    Log("drops.ini did not exist; wrote the default one");
-    f = fopen(path.c_str(), "r");
-    if (!f) return;
-  }
+// One file in the drops.ini format: drops.ini itself, or a content pack (pack = true). A pack may add [template], [affix]
+// and [unique] blocks but not [drops] settings, so installing one never changes a player's switches.
+static void ReadDropsFile(FILE* f, bool pack) {
   char line[1024]; int sec = 0;
   while (fgets(line, sizeof line, f)) {
     std::string l = Trim(line);
     if (l.empty() || l[0] == '#' || l[0] == ';') continue;
     if (l[0] == '[') {
-      if (l == "[drops]") sec = 1;
+      if (l == "[drops]") { sec = pack ? 0 : 1; if (pack) Log("%s: [drops] settings are ignored in a pack; set them in drops.ini", g_dropsFile.c_str()); }
       else if (l == "[template]") { g_templates.emplace_back(); sec = 2; }
       else if (l == "[affix]") { g_affixes.emplace_back(); sec = 3; }
       else if (l == "[unique]") { g_uniques.emplace_back(); sec = 4; }
-      else sec = 0;
+      else { sec = 0; if (pack) Log("%s: unknown section %s; its lines are skipped", g_dropsFile.c_str(), l.c_str()); }
       continue;
     }
     size_t eq = l.find('=');
@@ -574,11 +567,12 @@ static void LoadDrops() {
     else if (sec == 2) {
       DropTemplate& t = g_templates.back();
       if (k == "label") t.label = v; else if (k == "family") t.family = v; else if (k == "base") t.base = v; else if (k == "weight") t.weight = atof(v.c_str()); else if (k == "built_from") t.builtFrom = v;
+      else Log("%s: unknown template key '%s'", g_dropsFile.c_str(), k.c_str());
     } else if (sec == 3) {
       Affix& a = g_affixes.back();
       if (k == "name") a.name = v;
       else if (k == "kind") { a.bad = (v == "bad"); a.cosmetic = (v == "cosmetic"); }
-      else if (k == "roll") { double lo = 1, hi = 1; if (sscanf(v.c_str(), "%lf - %lf", &lo, &hi) == 2 || sscanf(v.c_str(), "%lf-%lf", &lo, &hi) == 2) { a.lo = lo; a.hi = hi; } else Log("drops.ini: roll '%s' is not lo-hi", v.c_str()); }
+      else if (k == "roll") { double lo = 1, hi = 1; if (sscanf(v.c_str(), "%lf - %lf", &lo, &hi) == 2 || sscanf(v.c_str(), "%lf-%lf", &lo, &hi) == 2) { a.lo = lo; a.hi = hi; } else Log("%s: roll '%s' is not lo-hi", g_dropsFile.c_str(), v.c_str()); }
       else if (k == "weight") a.weight = atof(v.c_str());
       else if (k == "text") a.text = v;
       else if (k == "position") a.suffix = (v == "suffix");
@@ -593,15 +587,69 @@ static void LoadDrops() {
       else if (k == "family_weight") {
         for (const std::string& p : SplitList(v)) {
           size_t c = p.rfind(':'); double m = c == std::string::npos ? -1 : atof(p.c_str() + c + 1);
-          if (m >= 0) a.familyWeights.push_back({ Trim(p.substr(0, c)), m }); else Log("drops.ini: family_weight '%s' is not Family:number", p.c_str());
+          if (m >= 0) a.familyWeights.push_back({ Trim(p.substr(0, c)), m }); else Log("%s: family_weight '%s' is not Family:number", g_dropsFile.c_str(), p.c_str());
         }
       }
       else if (k == "slot") a.slot = v == "torpedo" ? 1 : (v == "any" ? 2 : 0);
       else if (k == "excludes") { size_t st = 0; while (st <= v.size()) { size_t c = v.find(',', st); if (c == std::string::npos) c = v.size(); std::string nm = Trim(v.substr(st, c - st)); if (!nm.empty()) a.excludes.push_back(nm); st = c + 1; } }
-      else { Op tmp; if (ParseOpKey(k, &tmp)) a.ops.push_back({ k, v }); else Log("drops.ini: unknown affix key '%s'", k.c_str()); }
+      else { Op tmp; if (ParseOpKey(k, &tmp)) a.ops.push_back({ k, v }); else Log("%s: unknown affix key '%s'", g_dropsFile.c_str(), k.c_str()); }
     } else if (sec == 4) UniqueKey(g_uniques.back(), k, v);
   }
+}
+// Same rules as the clean-up at the end of LoadDrops: an entry failing them is dropped there.
+static bool Usable(const Affix& a) { return !a.name.empty() && !a.ops.empty(); }
+static bool Usable(const UniqueDef& u) { return !u.name.empty() && !u.ops.empty() && !(u.base.empty() && u.builtFrom.empty()); }
+// Removes the entries before `start` that share a name with a usable one from `start` on, so a pack's [affix] or
+// [unique] replaces the built-in or earlier one of that name; a broken pack block replaces nothing. A player's
+// weight=0 (switched off) carries over. Returns how many were replaced; `start` follows the removals.
+template <class T> static int DropEarlier(std::vector<T>& v, size_t& start) {
+  int n = 0;
+  for (size_t i = start; i < v.size(); i++) {
+    if (!Usable(v[i])) continue;
+    for (size_t j = 0; j < start; j++)
+      if (v[j].name == v[i].name) {
+        if (v[j].weight <= 0 && v[i].weight > 0) { v[i].weight = 0; Log("%s: '%s' stays off (weight=0 in an earlier file)", g_dropsFile.c_str(), v[i].name.c_str()); }
+        Log("%s: replaces the earlier '%s'", g_dropsFile.c_str(), v[i].name.c_str()); v.erase(v.begin() + j); start--; i--; n++; break;
+      }
+  }
+  return n;
+}
+// Content packs: every BoatCrewMod\packs\*.ini, in name order, read after drops.ini. Removing a pack never breaks a
+// save: found guns keep their own stats (inventory.ini stores the rolled numbers, not the affix names).
+static void LoadPacks() {
+  std::string dir = g_folder + "\\packs"; CreateDirectoryA(dir.c_str(), nullptr);
+  std::vector<std::string> names; WIN32_FIND_DATAA fd;
+  HANDLE h = FindFirstFileA((dir + "\\*.ini").c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) return;
+  do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) names.push_back(fd.cFileName); } while (FindNextFileA(h, &fd));
+  FindClose(h);
+  std::sort(names.begin(), names.end());
+  for (const std::string& n : names) {
+    g_dropsFile = "packs\\" + n;
+    FILE* f = fopen((dir + "\\" + n).c_str(), "r");
+    if (!f) { Log("%s: could not be opened", g_dropsFile.c_str()); continue; }
+    size_t t0 = g_templates.size(), a0 = g_affixes.size(), u0 = g_uniques.size();
+    ReadDropsFile(f, true); fclose(f);
+    int replaced = DropEarlier(g_affixes, a0) + DropEarlier(g_uniques, u0);
+    Log("%s: %d templates, %d affixes, %d uniques (%d replace earlier ones)", g_dropsFile.c_str(), (int)(g_templates.size() - t0),
+        (int)(g_affixes.size() - a0), (int)(g_uniques.size() - u0), replaced);
+  }
+  g_dropsFile = "drops.ini";
+}
+static void LoadDrops() {
+  std::string path = g_folder + "\\drops.ini";
+  MigrateDrops(path);
+  FILE* f = fopen(path.c_str(), "r");
+  if (!f) {
+    f = fopen(path.c_str(), "w");
+    if (f) { fputs(kDefaultDrops, f); fclose(f); }
+    Log("drops.ini did not exist; wrote the default one");
+    f = fopen(path.c_str(), "r");
+    if (!f) return;
+  }
+  ReadDropsFile(f, false);
   fclose(f);
+  LoadPacks();
   LoadUnusual();
   for (size_t i = 0; i < g_uniques.size(); ) { if (g_uniques[i].name.empty() || (g_uniques[i].base.empty() && g_uniques[i].builtFrom.empty()) || g_uniques[i].ops.empty()) g_uniques.erase(g_uniques.begin() + i); else i++; }
   for (Affix& a : g_affixes)
