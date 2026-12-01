@@ -1,175 +1,42 @@
 # Writing content packs
 
-This is the reference for pack authors. It lists every key a pack can use and what the mod's code really does with it.
+This is the reference for pack authors. It lists every key a pack can use and what each key does.
 The basics (where packs go, load order, what happens when you remove one) are in the README:
 [Content packs](../README.md#content-packs-boatcrewmodpacks).
 
 ## What a pack is
 
-A pack is an `.ini` file in `BoatCrewMod\packs`. It is read after `drops.ini`, in file name order. It can hold three
-kinds of block:
+A pack is an `.ini` file in `BoatCrewMod\packs`. It is read after `drops.ini`, in file name order. It holds blocks.
+A block starts with a line like `[affix]` and runs until the next such line (the log calls a block a section). There
+are three kinds:
 
 - `[template]`: a gun or torpedo a random drop can be built from.
-- `[affix]`: a random effect a found gun or torpedo can roll.
+- `[affix]`: one random effect a found gun or torpedo can roll.
 - `[unique]`: a named gun with fixed effects, a gold name and gold paint.
 
 The blocks are read exactly like the same blocks in `drops.ini`. Lines that start with `#` or `;` are comments.
-`[drops]` settings in a pack are ignored (with a log line); settings belong in your own `drops.ini`. Any other section
+`[drops]` settings in a pack are ignored (with a log line); settings belong in your own `drops.ini`. Any other block
 name is logged as unknown and its lines are skipped.
+
+A few words used on this page:
+
+- An **edit line** (or effect line) is any line that changes the gun, such as `mul.shotCooldown=1/$r`. See
+  [How an effect line is built](#how-an-effect-line-is-built).
+- The **crate reel** is the reel of names that spins when you open a crate.
 
 Rules for names that already exist:
 
 - A `[template]` is always added. One with the same `label` as an earlier one does not replace it.
-- An `[affix]` with the same `name` as an earlier one replaces it. If the earlier one was switched off with `weight=0`,
-  it stays off.
-- A `[unique]` with the same `name` as an earlier one replaces it.
+- An `[affix]` or `[unique]` with the same `name` as an earlier one replaces it. If the earlier one was switched off
+  with `weight=0`, it stays off.
+- A block that is missing a required key replaces nothing.
 
-## The three block types
+New to packs? Start with [Your first pack](#your-first-pack), then use the rest of this page to look things up.
 
-### `[template]`
+## Your first pack
 
-| Key | Required | What it does |
-| --- | --- | --- |
-| `label` | yes | The short gun name in the found gun's name (prefix word + label + suffix word, for example `Automated Bofors of Ruin`). Also shown on the crate reel. |
-| `family` | yes | The slot family the gun goes into. Exact name, case-sensitive (see [Families](#families)). A template only rolls when the current boat has that family. If no template fits the boat, every gun template is allowed. A torpedo family makes it a found torpedo, rolled from the separate torpedo pool (`torpedo_share`). |
-| `base` | yes | The stock gun (or stock torpedo choice) the found gun is a copy of. Stats, model, sound and price start from it. Affix filters (`bases`, `not_bases`, `min_seats`) are checked against it. Exact name (see [Base guns](#base-guns)). |
-| `built_from` | no | Builds the gun on one of the mod's own guns (a turret gun or side-grade) instead of the plain stock gun. It takes that gun's stats, model, sound and price; the rolled effects are added after the mod gun's own edits. `base` must still be given. |
-| `weight` | no | Relative chance among the allowed templates of the same pool. Default 1. 0 or less never rolls. |
-
-A template without `label`, `family` and `base` is dropped at load **without a log line**. `built_from` alone is not
-enough.
-
-About `built_from`:
-
-- If the name is not one of the mod's guns, the template still rolls and the log says once:
-  `'X': built_from 'Y' is not one of the mod's own guns; it is a plain <base>`.
-- With `turret_guns=0` or `side_grades=0` in `drops.ini`, templates of the hidden guns never roll.
-- All `built_from` templates of a family share a fixed part of that family's drops (`mod_gun_share`), split by their
-  weight. So their `weight` is rescaled.
-
-### `[affix]`
-
-A found gun rolls 1 to 3 good affixes (`effect_counts`; this sets Common, Uncommon or Rare). Sometimes it gets one bad
-affix on top (`drawback_chance`); then the good affixes draw from the top half of their ranges. Sometimes it gets one
-cosmetic affix (`cosmetic_chance`).
-
-| Key | What it does |
-| --- | --- |
-| `name` | Required. The effect's id. It is the default name word, what `excludes` refers to, and the key a pack uses to replace a built-in affix. |
-| `kind` | `good`, `bad` or `cosmetic`. Anything else, or no key, is `good`. **good** counts toward rarity and gives the name word. **bad** is a drawback: at most one, rolled on top, text shown red, no name word. **cosmetic** is looks only: rolled separately, shown on the `Look:` line, no rarity, no name word, never touched by `effect_scale`. |
-| `roll` | The range the value `r` is drawn from, uniformly. Written `lo-hi`, for example `1.10-1.30`. Default `1-1`. A value that does not parse logs `roll 'v' is not lo-hi` and stays `1-1`. |
-| `weight` | Relative chance among the affixes that fit. Default 1. `0` switches the affix off. |
-| `text` | The effect's line in the description and on the crate reel, with [placeholders](#text-placeholders). Not required, but without it the line is empty. |
-| `position` | `suffix` puts the name word after the label. Anything else, or no key, puts it before. Only good affixes name the gun, and only the first prefix and first suffix are used. If the gun has both a prefix and a suffix word and the whole name is over 34 characters, the suffix is dropped. |
-| `title` | The word used in the gun's name instead of `name`, for example `of Ruin`. |
-| `slot` | `torpedo` = found torpedoes only. `any` = guns and torpedoes. Anything else, or no key = guns only. |
-| `bases` | Comma-separated words. The affix only rolls when the template's `base` contains one of them (case-sensitive substring). |
-| `not_bases` | Comma-separated words. The affix never rolls when the template's `base` contains one of them. |
-| `not_built_from` | Comma-separated words. The affix never rolls when the template's `built_from` contains one of them. Templates without `built_from` are not affected. |
-| `not_families` | Comma-separated family names (exact). The affix never rolls in these families. |
-| `family_weight` | Comma-separated `Family:number` pairs. Multiplies the weight in that family, for example `Utility Weapon:4`. A bad pair logs `family_weight 'p' is not Family:number`. |
-| `min_seats` | The base gun must have at least this many gunner seats. The count is read from a live mount of that stock gun. If no boat in the scene has one, the count is unknown and the affix does not roll. |
-| `excludes` | Comma-separated affix names this one never shares a gun with. Checked both ways. |
-| `fragment_from` | Exploding shells burst into fragments that are copies of this stock gun's first ammo type. Use with `proj.set.fragmentCount`. Exact stock gun name. |
-| `no_scale` | `1` = `effect_scale` (a testing aid in `[drops]`) leaves this roll alone. Use it for counts, chances and anything that is not a multiplier. |
-
-An affix without `name` and at least one edit line is dropped at load without a log line. Any other unknown key logs
-`<file>: unknown affix key 'k'`.
-
-Two affixes that edit the same stat never roll together, even without `excludes`. The stat is the prefix plus the field
-name. `mul` and `set` count as the same. `MuzzleVelocity`, `MuzzleVelocityRealistic` and `timeScale` count as one stat.
-`Inaccuracy` counts as `Accuracy`. `fx.` names count too.
-
-`effect_scale` stretches `r` toward or away from 1, but not on an affix with `no_scale=1`, not on one whose edits are
-all `fx.` lines, and never on a cosmetic one.
-
-### `[unique]`
-
-A Unique is rolled instead of a normal drop at `unique_chance` (or `unique_crate_chance` from crates). Its effects are
-fixed.
-
-| Key | What it does |
-| --- | --- |
-| `name` | Required. The gun's name. If taken, a number is added (`X 2`). At every launch, a saved Unique named `X` or `X N` takes the current block's edits and lines, so you can rebalance it later. |
-| `base` | One or more exact stock gun names, comma-separated (exact match, not substring). It rolls only on a stock template (one without `built_from`) whose `base` equals one of them, in a family the boat has. **So a matching `[template]` must exist.** |
-| `built_from` | Builds it on one of the mod's own guns. It rolls only on templates with the same `built_from`, and never if that gun is switched off. |
-| `line` | One description line. Repeat the key for more lines; they show in order. Placeholders are **not** filled in here: write the numbers. |
-| `flavor` | The quote shown in italics after the lines. Optional. |
-| `weight` | Relative chance among the Uniques that fit the boat. Default 1. 0 or less never rolls. |
-| `uses` | Missions it lasts, when `[drops] uses` is above 0. 0 or absent = `[drops] uses` + 3. Shipped Uniques use 8. |
-| `fragment_from` | Same as on an affix. |
-| `model` | An `.obj` file in `BoatCrewMod\models` that replaces the gun's look (file name only). |
-| `model_scale` | Size of the model. 1 = the `.obj` units are metres. Only 0.01 to 100 is accepted. |
-| `model_material` | `own` keeps the `.obj`'s materials. Anything else uses the stock gun's materials. |
-| `model_keep` | Comma-separated name prefixes of stock gun parts that stay visible under the model. |
-| `sound_from` | The gun fires with this stock gun's sounds. If the name is not found, it keeps its base gun's sounds. |
-
-A Unique needs `name`, at least one edit line, and `base` or `built_from`, or it is dropped at load without a log line.
-Any other unknown key logs `<file>: unknown unique key 'k'`.
-
-## How an effect line is built
-
-Every key that is not one of the block keys above is read as an edit:
-
-```
-[prefix.]mul.<field>=<value>
-[prefix.]set.<field>=<value>
-```
-
-The prefix picks what is edited:
-
-| Prefix | Edits |
-| --- | --- |
-| (none) | The gun's own copy of its stats (`GunType`). On a found torpedo, the torpedo's own copy of its type (`TorpedoType`). |
-| `proj.` | Every projectile type in the gun's three ammo lists (the gun gets its own copies). Ignored on torpedoes. |
-| `mount.` | The gun's own copy of its mount (`GunMount`). Ignored on torpedoes. |
-| `sphere.` | The targeting sphere under the gun mount. Skipped if the mount has none. Ignored on torpedoes. |
-| `fx.` | Not a game field. The value is stored on the gun and read by the mod's own code. See [Effect keys](#effect-fx-keys). |
-
-`mul.` multiplies the field. Whole-number fields are rounded. A whole-number field that is "infinite" (crew weapons'
-carried ammo) stays infinite. `mul.` on a true/false or a list-of-names field logs `unsupported field type` and is
-skipped.
-
-`set.` replaces the field. Whole numbers are rounded. True/false fields are true when the value is not 0.
-
-For `fx.` keys, `mul` and `set` behave the same: the value is stored as written. Always write `fx.set.`.
-
-Field names are case-sensitive and are **not checked at load**. See [Checking your pack](#checking-your-pack-in-weaponmodlog).
-
-### Values
-
-The value is one of these, written exactly as shown:
-
-| Value | Means |
-| --- | --- |
-| `$r` | The affix's rolled value. |
-| `1/$r` | 1 divided by `r` (1 if `r` is 0 or less). For fields that work the other way round, like `shotCooldown` and `reloadCooldown`. |
-| `2-$r` | `2 - r`, at least 0.1. Kept for old files. |
-| `2.5*$r-1.5` | `2.5 x r - 1.5`, at least 1. Turns a 20-40% damage roll into a 50-100% wider spread. Pair it with `{spread}`. |
-| a number | That number. |
-
-Anything else is read as a plain number: the leading digits are used, or 0 if there are none. So `0.5*$r` is read as
-`0.5`, `1 / $r` (with spaces) as `1`, and `$r*2` as 0. Words do not work either: `true` and style names like
-`Shell` are read as 0. Use `1` for true, `0` for false, and the number for a style (see `style` below).
-
-In a `[unique]` the value of `r` is always 1, so write plain numbers there.
-
-### Text placeholders
-
-These work in `[affix] text=` only, not in `[unique] line=`.
-
-| Placeholder | Shows | Example |
-| --- | --- | --- |
-| `{pct}` | The signed percent change of `r`. Write it as `{pct}%`. | r=1.3 gives `+30`, r=0.8 gives `-20` |
-| `{abs}` | The unsigned percent change of `r`. | r=0.7 gives `30` |
-| `{val}` | `r` as a percent, for chances and fractions. | r=0.25 gives `25` |
-| `{int}` | `r` rounded to a whole number, for counts, seconds and RP. | r=4.6 gives `5` |
-| `{spread}` | How much wider the spread gets with `2.5*$r-1.5`, as a percent. | r=1.3 gives `75` |
-
-Text colour, per part (parts are split at a comma followed by a space): in a good affix (and in a Unique `line`) a part that starts with `-`, `but ` or
-`WARNING` is red. In a bad affix every part is red except one that starts with `+`.
-
-### The Rapid example, line by line
+Here is the mod's own Rapid effect, written as a pack. Save it as `BoatCrewMod\packs\my_first.ini`. It has the same
+name as the built-in Rapid, so it replaces it. Change the `roll` to make it your own.
 
 ```ini
 [affix]
@@ -192,10 +59,196 @@ mul.shotCooldown=1/$r
 - `mul.shotCooldown=1/$r` multiplies the time between shots by 1/1.4, about 0.71. This is what makes the gun really
   fire faster. Always change both: the panel reads `roundsPerMinute`, the gun fires by `shotCooldown`.
 
+To test a new affix, give it a high `weight` in your pack. To test a Unique, raise `unique_crate_chance` (crates you
+open) or `unique_chance` (drops in battle) in your own `drops.ini`. Then open a few crates. Check
+[weaponmod.log](#checking-your-pack) for typos.
+
+## The three block types
+
+### `[template]`
+
+| Key | Required | What it does |
+| --- | --- | --- |
+| `label` | yes | The short gun name in the found gun's name (prefix word + label + suffix word, for example `Automated Bofors of Ruin`). Also shown on the crate reel. |
+| `family` | yes | The slot family the gun goes into. Exact name, same capitals (see [Families](#families)). |
+| `base` | yes | The stock gun (or stock torpedo choice) the found gun is a copy of. Stats, model, sound and price start from it. Affix filters (`bases`, `not_bases`, `min_seats`) are checked against it. Exact name (see [Base guns](#base-guns)). |
+| `built_from` | no | Builds the gun on one of the mod's own guns (a turret gun or side-grade) instead of the plain stock gun. It takes that gun's stats, model, sound and price; the rolled effects are added after the mod gun's own edits. `base` must still be given. |
+| `weight` | no | Relative chance among the allowed templates of the same pool. Default 1. 0 or less never rolls. |
+
+About `family`:
+
+- A template only rolls when the current boat has that family.
+- If no template fits the boat, every gun template is allowed.
+- A torpedo family makes it a found torpedo. Found torpedoes are rolled from a separate pool (`torpedo_share`).
+
+A template is dropped at load, with no log line, if it is missing `label`, `family` or `base`. `built_from` alone is
+not enough.
+
+About `built_from`:
+
+- If the name is not one of the mod's guns, the template still rolls and the log says once:
+  `'X': built_from 'Y' is not one of the mod's own guns; it is a plain <base>`.
+- With `turret_guns=0` or `side_grades=0` in `drops.ini`, templates built on those switched-off guns never roll.
+- All `built_from` templates in one family together get a fixed share of that family's drops (`mod_gun_share`).
+  Their `weight` only decides how that share is split between them.
+
+### `[affix]`
+
+A found gun rolls 1 to 3 good affixes (`effect_counts`; this sets Common, Uncommon or Rare). Sometimes it gets one bad
+affix on top (`drawback_chance`); then the good affixes draw from the top half of their ranges. Sometimes it gets one
+cosmetic affix (`cosmetic_chance`).
+
+| Key | What it does |
+| --- | --- |
+| `name` | Required. The effect's id. It is the default name word, what `excludes` refers to, and the key a pack uses to replace a built-in affix. |
+| `kind` | `good`, `bad` or `cosmetic` (see the list below). Anything else, or no key, is `good`. |
+| `roll` | The range the value `r` is drawn from, uniformly. Written `lo-hi`, for example `1.10-1.30`. Default `1-1`. A value that does not parse logs `roll 'v' is not lo-hi` and stays `1-1`. |
+| `weight` | Relative chance among the affixes that fit. Default 1. `0` switches the affix off. |
+| `text` | The effect's line in the description and on the crate reel, with [placeholders](#text-placeholders). Not required, but without it the line is empty. |
+| `position` | `suffix` puts the name word after the label. Anything else, or no key, puts it before. See [How a found gun gets its name](#how-a-found-gun-gets-its-name). |
+| `title` | The word used in the gun's name instead of `name`, for example `of Ruin`. |
+| `slot` | `torpedo` = found torpedoes only. `any` = guns and torpedoes. Anything else, or no key = guns only. |
+| `bases` | Comma-separated words. The affix only rolls when the template's `base` contains one of these words, with the same capitals. For example `bases=Bofors` matches `40 mm Bofors` and `40 mm Dual Bofors`. |
+| `not_bases` | Same matching as `bases`. The affix never rolls when the template's `base` contains one of the words. |
+| `not_built_from` | Same matching as `bases`, on the template's `built_from`. The affix never rolls when it contains one of the words. Templates without `built_from` are not affected. |
+| `not_families` | Comma-separated family names (exact). The affix never rolls in these families. |
+| `family_weight` | Comma-separated `Family:number` pairs. Multiplies the weight in that family, for example `Utility Weapon:4`. A bad pair logs `family_weight 'p' is not Family:number`. |
+| `min_seats` | The base gun must have at least this many gunner seats. See the note below. |
+| `excludes` | Comma-separated affix names this one never shares a gun with. Checked both ways. |
+| `fragment_from` | Exploding shells burst into fragments that are copies of this stock gun's first ammo type. Use with `proj.set.fragmentCount`. Exact stock gun name. |
+| `no_scale` | `1` = `effect_scale` (a testing aid in `[drops]`) leaves this roll alone. Use it for counts, chances and anything that is not a multiplier. |
+
+The three kinds:
+
+- **good** counts toward rarity and gives the gun its name word.
+- **bad** is a drawback: at most one per gun, rolled on top of the good ones, text shown red, no name word.
+- **cosmetic** is looks only: rolled separately, shown on the `Look:` line, no rarity, no name word, never touched by
+  `effect_scale`.
+
+**`min_seats`:** the mod counts a stock gun's seats from a boat that carries it. It looks at the boats loaded right now
+(yours in port or in battle, and enemy boats in battle) and remembers the count until you quit the game. Until a boat
+with that stock gun has been loaded this session, the count is unknown and the affix does not roll.
+
+An affix is dropped at load, with no log line, if it has no name or no edit line. Any other unknown key logs
+`<file>: unknown affix key 'k'`.
+
+Two affixes that edit the same stat never roll together, even without `excludes`. See
+[Two edits of the same stat](#two-edits-of-the-same-stat).
+
+`effect_scale` stretches `r` toward or away from 1, but not on an affix with `no_scale=1`, not on one whose edits are
+all `fx.` lines, and never on a cosmetic one.
+
+#### How a found gun gets its name
+
+A found gun is named prefix word + label + suffix word, for example `Automated Bofors of Ruin`. Only good affixes give
+a word. The first good affix with no `position` gives the prefix word, and the first one with `position=suffix` gives
+the suffix word; any others give none. The suffix word is dropped only when the gun has both a prefix and a suffix
+word and the whole name is over 34 characters.
+
+### `[unique]`
+
+A Unique is rolled instead of a normal drop at `unique_chance` (or `unique_crate_chance` from crates). Its effects are
+fixed.
+
+| Key | What it does |
+| --- | --- |
+| `name` | Required. The gun's name. See the note below. |
+| `base` | One or more exact stock gun names, comma-separated. **A matching `[template]` must exist**: one without `built_from`, with exactly this `base`, in a family the boat has. |
+| `built_from` | Builds it on one of the mod's own guns. It rolls only on templates with the same `built_from`, and never if that gun is switched off. |
+| `line` | One description line. Repeat the key for more lines; they show in order. Placeholders are **not** filled in here: write the numbers. |
+| `flavor` | The quote shown in italics after the lines. Optional. |
+| `weight` | Relative chance among the Uniques that fit the boat. Default 1. 0 or less never rolls. |
+| `uses` | Missions it lasts, when `[drops] uses` is above 0. 0 or absent = `[drops] uses` + 3. Shipped Uniques use 8. |
+| `fragment_from` | Same as on an affix. |
+| `model` | An `.obj` file in `BoatCrewMod\models` that replaces the gun's look (file name only). |
+| `model_scale` | Size of the model. 1 = the `.obj` units are metres. Only 0.01 to 100 is accepted. |
+| `model_material` | `own` keeps the `.obj`'s materials. Anything else uses the stock gun's materials. |
+| `model_keep` | Comma-separated name prefixes of stock gun parts that stay visible under the model. |
+| `sound_from` | The gun fires with this stock gun's sounds. If the name is not found, it keeps its base gun's sounds. |
+
+**About `name`:** if you already have a gun with that name, or once had one that was scrapped or wore out, the new one
+gets a number: `X 2`, `X 3` and so on. At every start of the game, a saved Unique named `X` or `X 2` (any number) takes
+the current block's edits, `fragment_from` and `line`s, so you can rebalance it later (the model, sound and base gun
+stay).
+
+A Unique is dropped at load, with no log line, if it has no name, no edit line, or neither `base` nor `built_from`.
+Any other unknown key logs `<file>: unknown unique key 'k'`.
+
+## How an effect line is built
+
+Every key that is not one of the block keys above is read as an edit. An edit changes one value in the game's data
+for the gun. That value is called a field, for example `shotCooldown` (seconds between shots).
+
+```
+[prefix.]mul.<field>=<value>
+[prefix.]set.<field>=<value>
+```
+
+The prefix picks what is edited:
+
+| Prefix | Edits |
+| --- | --- |
+| (none) | The gun's stats: fire rate, magazine, reload and so on. On a found torpedo, the torpedo's stats. |
+| `proj.` | The gun's shells, every ammo type. Each found gun gets its own copy, so stock guns are not changed. Ignored on torpedoes. |
+| `mount.` | The gun's mount: seats, elevation limits, whether it needs a gunner. Ignored on torpedoes. |
+| `sphere.` | How the gun picks targets. Skipped if the gun has no targeting setting. Ignored on torpedoes. |
+| `fx.` | Not a game field. The value is stored on the gun and read by the mod's own code. See [Effect keys](#effect-fx-keys). |
+
+`mul.` multiplies the field. Whole-number fields are rounded. A whole-number field that is "infinite" (crew weapons'
+carried ammo) stays infinite. `mul.` on a true/false or a list-of-names field logs `unsupported field type` and is
+skipped.
+
+`set.` replaces the field. Whole numbers are rounded. True/false fields are true when the value is not 0.
+
+For `fx.` keys, `mul` and `set` behave the same: the value is stored as written. Always write `fx.set.`.
+
+Field names are case-sensitive and are **not checked at load**. See [Checking your pack](#checking-your-pack).
+
+### Two edits of the same stat
+
+Two affixes that edit the same stat never roll together, even without `excludes`. The stat is the prefix plus the
+field name. `mul` and `set` count as the same. `MuzzleVelocity`, `MuzzleVelocityRealistic` and `timeScale` count as
+one stat. `Inaccuracy` counts as `Accuracy`. `fx.` names count too.
+
+### Values
+
+The value is one of these, written exactly as shown:
+
+| Value | Means |
+| --- | --- |
+| `$r` | The affix's rolled value. |
+| `1/$r` | 1 divided by `r` (1 if `r` is 0 or less). For fields that work the other way round, like `shotCooldown` and `reloadCooldown`. |
+| `2-$r` | `2 - r`, at least 0.1. Kept for old files. |
+| `2.5*$r-1.5` | `2.5 x r - 1.5`, at least 1. Made for the Wild drawback: with `roll=1.2-1.4`, `$r` raises damage by 20-40% and this value makes the spread 50-100% wider. Show it with `{spread}`. |
+| a number | That number. |
+
+Anything else is read as a plain number: the leading digits are used, or 0 if there are none. So `0.5*$r` is read as
+`0.5`, `1 / $r` (with spaces) as `1`, and `$r*2` as 0. Words do not work either: `true` and style names like
+`Shell` are read as 0. Use `1` for true, `0` for false, and the number for a style (see `style` below).
+
+In a `[unique]` the value of `r` is always 1, so write plain numbers there.
+
+### Text placeholders
+
+These work in `[affix] text=` only, not in `[unique] line=`.
+
+| Placeholder | Shows | Example |
+| --- | --- | --- |
+| `{pct}` | How far `r` is from 1, as a percent with a + or - sign. Write it as `{pct}%`. | r=1.3 gives `+30`, r=0.8 gives `-20` |
+| `{abs}` | The same number without the sign. | r=0.7 gives `30` |
+| `{val}` | `r` as a percent, for chances and fractions. | r=0.25 gives `25` |
+| `{int}` | `r` rounded to a whole number, for counts, seconds and RP. | r=4.6 gives `5` |
+| `{spread}` | How much wider the spread gets with `2.5*$r-1.5`, as a percent. | r=1.3 gives `75` |
+
+**Text colour.** The text is split into parts at each comma followed by a space. Each part is coloured on its own:
+
+- In a good affix (and in a Unique `line`), a part that starts with `-`, `but ` or `WARNING` is red.
+- In a bad affix, every part is red except one that starts with `+`.
+
 ## Stat keys
 
-These are the fields used by the mod's own content. Any other number field of the same object also works, because the
-field is looked up by name when the gun is built.
+These are the fields the mod's own content uses. Any other number field of the same kind (gun, shell, mount or
+torpedo) works too. See [Finding other field names](#finding-other-field-names).
 
 ### Gun stats (no prefix)
 
@@ -206,7 +259,7 @@ field is looked up by name when the gun is built.
 | `reloadCooldown` | Seconds to reload one magazine. | Below 1 is faster (`1/$r`). The stats panel rounds it to whole seconds. |
 | `MagSize` | Rounds per magazine. | Whole number, rounded. Mortars have 1, so x1.5 gives 2. Pair with `MaxAmmo`. `set.MagSize=100` gives an exact size. |
 | `MaxAmmo` | Total rounds carried. | Whole number. Crew weapons carry infinite ammo; a `mul` leaves that alone. |
-| `Inaccuracy` | Not a real field: scales the spread (`100 - Accuracy`). | `mul.` only; `set.Inaccuracy` is skipped. 1.25 = 25% wider spread. Do not use `mul.Accuracy`; it scales the score, not the spread. Does nothing on mortars, howitzers and the 37 mm AT (accuracy 99-100). |
+| `Inaccuracy` | Not a real field: scales the spread (`100 - Accuracy`). | `mul.` only; a `set.` is skipped. 1.25 = 25% wider spread. Do not use `mul.Accuracy`: it scales the score, not the spread. No effect on mortars, howitzers and the 37 mm AT (accuracy 99-100). |
 | `engagementDistance` | Metres within which the crew pick targets. | |
 | others | `ammoPerFill`, `burstNumberOfShots`, `burstCooldown`, `price` | Used by the mod's own guns. |
 
@@ -218,10 +271,10 @@ field is looked up by name when the gun is built.
 | `SplashDamageBase` | Blast damage. | Only works when `SplashDamage` is on. |
 | `SplashDamageRange` | Blast radius, metres. | |
 | `SplashDamage` | 1 = the shell's blast does damage. | `set.` only. |
-| `MuzzleVelocity` | Shell speed. Also sets the aim lead and the gun's maximum range. | Always change `MuzzleVelocityRealistic` by the same factor, or players with the velocity realism slider up lose the effect. When you lower it, raise `FrameLifeTime` by about `1/r`. Cutting it to about 0.4 or less can leave the gun unable to fire at all. |
+| `MuzzleVelocity` | Shell speed. Also sets the aim lead and the gun's maximum range. | Pair with `MuzzleVelocityRealistic`. See [Changing shell speed](#changing-shell-speed). |
 | `MuzzleVelocityRealistic` | The real-world speed the realism slider blends toward. | Pair with `MuzzleVelocity`. |
 | `timeScale` | Runs the shell's flight in slow (below 1) or fast motion. Range and aim stay stock. | Always add `proj.mul.FrameLifeTime=1/$r`. A slow shell that does not steer misses moving targets, so use it with `fx.set.seek`. |
-| `FrameLifeTime` | How long a shell lives. | Treat it as a multiplier. Lifetime and speed set the farthest a shell can go; rockets get their reach from it. |
+| `FrameLifeTime` | How long a shell lives. | Use `mul.` only: the stock value differs from shell to shell. Lifetime and speed set the farthest a shell can go; rockets get their reach from it. |
 | `projectileWidth` | Tracer thickness **and** hit radius: wider shots hit more easily. | Pair with `projectileLength`. |
 | `projectileLength` | Drawn tracer length. Looks only. | 0 = no tracer. |
 | `deflect` | 1 = a shot that hits the water skips once. | `set.` only. Not a ricochet off ships. |
@@ -232,14 +285,22 @@ field is looked up by name when the gun is built.
 | `proximityOffsetSeconds` | Fixed fuse shift. Negative bursts early. | Shipped 0. |
 | `style` | Shell look: 0 BasicWhite, 1 BasicYellowish, 2 BasicYellow, 3 Rocket, 4 Rocket_ASW, 5 Shell. | `set.` only, as a number. |
 
+#### Changing shell speed
+
+- Always change `MuzzleVelocity` and `MuzzleVelocityRealistic` by the same factor. Otherwise players with the
+  velocity realism slider up lose the effect.
+- When you lower the speed, raise `FrameLifeTime` by about `1/r`, or the shells expire before they reach the old range.
+- Cutting the speed to about 0.4 or less can leave the gun unable to fire at all. For slow shells, use `timeScale`
+  instead.
+
 ### Mount (`mount.`) and targeting (`sphere.`)
 
 | Key | What it is | Notes |
 | --- | --- | --- |
-| `mount.set.requiresCrew=0` | The gun fires with no gunner. | If its engagement range is 0, the mod sets 3000 m. If it cannot elevate (player mortars), the mod lets it lob. Pair with `sphere.set.constrainTargets=0`. Pointless on Rockets and Crew Weapons. |
+| `mount.set.requiresCrew=0` | The gun fires with no gunner. | Pair with `sphere.set.constrainTargets=0`. Pointless on Rockets and Crew Weapons. The mod gives a gun with 0 engagement range 3000 m, and lets a gun that cannot elevate (player mortars) lob. |
 | `mount.set.seatsRemoved` | Not a real field: removes this many gunner seats. | At least 1 seat stays. Add `min_seats=2` to the affix. |
-| `mount.set.gunSad` / `gunHappy` | Elevation limits. | |
-| `mount.set.barrage` | Lobbing fire. | |
+| `mount.set.gunSad` / `gunHappy` | Lowest and highest aim angle, in degrees from level. Negative is below level. | For example `gunSad=-5`, `gunHappy=30` aims from 5 degrees down to 30 up. Use `set.`. |
+| `mount.set.barrage` | 1 = the gun lobs its shots and does not check that a target is inside its elevation limits. | The game's own enemy mortars use it. The mod sets it on crewless player mortars. |
 | `sphere.set.constrainTargets=0` | The gun picks any enemy in range, not only marked targets. | |
 
 ### Torpedo stats (no prefix, on `slot=torpedo` affixes and torpedo Uniques)
@@ -261,19 +322,24 @@ Use `mul.` on torpedo stats. In co-op, a `set.` of `damage`, `damageRange`, `thr
 ### Finding other field names
 
 - The game's Dump files: `<game>\Boat Crew_Data\GameData\Definitions\Dump\{Guns,Projectiles,Torpedoes,Entities}\*.BCI`.
-  Each `key: value` line is a field name and its stock value. The files are 0 bytes for about 2 minutes after launch.
-- `GunMount` and the targeting sphere are not in the Dump. Their names come from an IL2CPP dump of the game, or from
-  trial and error with the log.
+  Each `key: value` line is a field name and its stock value. The files are 0 bytes for about 2 minutes after the game
+  starts.
+- Mount and targeting fields are not in the Dump. Their names come from a tool that lists the game's code (an IL2CPP
+  dumper), or from trial and error with the log.
 - `weaponmod.log` `catalogue:` lines list the base gun names per slot family.
 
 ## Effect (`fx`) keys
 
-All `fx` values are read raw. 0 or absent means off, unless a default is given. A key with a default cannot be set to
-an actual 0: 0 means "use the default". If a gun has the same `fx` key twice, the first one wins; values are not added.
-A misspelled `fx` name is kept and silently does nothing.
+How `fx` values work:
 
-Unless a row says otherwise, these work on the mod's guns on your own boat only, not on stock guns and not on another
-co-op player's guns.
+- The value is used exactly as written.
+- 0, or no key, means off, unless a default is listed.
+- For a key with a default, 0 means "use the default". You cannot set such a key to 0.
+- If a gun has the same `fx` key twice, only the first one counts. The values are not added.
+- A misspelled `fx` name is accepted and does nothing.
+
+Unless a row says otherwise, these work on found guns and Uniques on your own boat only, not on stock guns and not on
+another co-op player's guns.
 
 ### On kill
 
@@ -285,7 +351,7 @@ co-op player's guns.
 | `rally` | Each kill gives every downed crew member this many seconds more before they bleed out. | Seconds. |
 | `overkill` | When this gun's hit sinks a ship, this share of the leftover damage hits the nearest other enemy within 300 m. Once per death. Off on a co-op client. | Fraction, for example 0.5-1.0. |
 
-Kills by torpedoes were not checked for these keys.
+These keys have not been tested with torpedo kills.
 
 ### Damage conditions
 
@@ -297,7 +363,7 @@ Kills by torpedoes were not checked for these keys.
 | `closeDist` | Range for `closeBonus`. | Metres, default 400. |
 | `longBonus` | Damage multiplier on hits farther than `longDist`. Ships and planes. | Multiplier. |
 | `longDist` | Range for `longBonus`. | Metres, default 1000. |
-| `vetPerKill` | The first gunner to get a kill with this gun is bonded to it. Each of his later kills adds this much damage while he mans it. Lost if he dies, goes missing or is captured. Needs a gunner. | Fraction per kill, for example 0.03-0.06. |
+| `vetPerKill` | The first gunner to get a kill with this gun is bonded to it. Each of their later kills adds this much damage while they man it. Lost if they die, go missing or are captured. Needs a gunner. | Fraction per kill, for example 0.03-0.06. |
 | `vetCap` | Kills that count for `vetPerKill`. | Default 10. |
 | `mark` | A hit marks the ship: all your guns, stock ones too, do this much extra damage to it. | Fraction, for example 0.15-0.30. |
 | `markTime` | How long the mark lasts. Each hit restarts it. | Seconds, default 8. |
@@ -315,7 +381,7 @@ The bonuses from `giantSlayer`, `salvo`, `closeBonus`, `longBonus` and `vetPerKi
 | `critMult` | Damage multiplier of a crit. | Default 3. |
 | `nthShot` | Every Nth shot each battle is a critical hit (x `nthMult`). | Whole number. |
 | `nthMult` | Damage multiplier of the Nth-shot crit. Scales direct-hit damage, not the blast. | Default 3. |
-| `chain` | A shot that hits its target leaps on: to the nearest other enemy (ship or shore target) within 400 m, or, if none is near, back around into the same target while it is afloat. The value is the most leaps. | Whole number, shipped 6. |
+| `chain` | Most leaps per shot. A shot that hits leaps to the nearest other enemy (ship or shore target) within 400 m. If none is near, it hits the same target again while it is afloat. | Whole number, shipped 6. |
 | `chainChance` | Chance of the first leap. | 0-1, default 1. |
 | `chainDamage` | Each leap's damage as a share of the shot it leapt from. | Default 0.5. |
 | `chainDecay` | Each further leap's chance is the previous one times this. | Default 1 (no decay). |
@@ -327,7 +393,7 @@ Crits and chains work on any gun that fires shells, rockets and crew weapons inc
 | Key | What it does | Value |
 | --- | --- | --- |
 | `seek` | Shells steer toward their target at this turn rate and keep their speed. | Degrees per second, for example 60-90. |
-| `kick` | Each shell shoves your boat backward up to this speed (it tops up, it does not add), plus a little lift, with a boom. | Metres per second. |
+| `kick` | Each shell shoves your boat backward, plus a little lift, with a boom. The shove brings the boat up to this backward speed; if it is already moving back that fast, nothing is added. | Metres per second. |
 | `saveAmmo` | Chance a shot uses no ammo. | 0-1. |
 
 ### Crew and gunner
@@ -348,7 +414,7 @@ These work on found torpedoes (`slot=torpedo` affixes or torpedo Uniques) and do
 | Key | What it does | Value |
 | --- | --- | --- |
 | `torpSeek` | The torpedo steers onto the nearest enemy ship ahead (within 75 degrees and 2000 m). Turns off the game's own radar homing on it. | Degrees per second, for example 20-35. |
-| `chomp` | Look: a yellow ball with a chomp sound. `2` = the bowed variant, whose `torpSeek` prefers a ship no other homing torpedo is after. | 1 or 2. |
+| `chomp` | Look: a yellow ball with a chomp sound. `2` = the same ball wearing a bow; its `torpSeek` prefers a ship no other homing torpedo is after. | 1 or 2. |
 | `skim` | Look: the torpedo skips across the surface like a flying fish. The real torpedo stays at its depth. Cancels `leap`. | Above 0 = on. |
 | `crawl` | Look only: a commando crawling on the water. "Never spotted" needs `set.detectionByEntityChanceMultiplier=0` as well. | Above 0 = on. |
 | `leap` | Look: the model leaps out of the water about every this many seconds. The torpedo itself runs on unchanged. | Seconds, at least 2. |
@@ -364,10 +430,13 @@ These work on found torpedoes (`slot=torpedo` affixes or torpedo Uniques) and do
 | `priceCut` | The found gun or torpedo costs this share less RP. | Strictly between 0 and 1. |
 | `usesCut` | Cuts the gun's missions by this share when it is rolled (at least 1 left). Does nothing on a Unique, and nothing when `[drops] uses=0`. | Strictly between 0 and 1. |
 
-Internal keys, do not use: `fx.set.paint`, `crewOffsetX`, `crewOffsetY`, `crewOffsetZ`, `pivotOffsetX`, `pivotOffsetY`, `pivotOffsetZ`, `smoke`, `raft`, `dave`. They are
-written by the mod itself or only work on its built-in items.
+Internal keys, do not use: `fx.set.paint`, `fx.set.crewOffsetX`, `fx.set.crewOffsetY`, `fx.set.crewOffsetZ`,
+`fx.set.pivotOffsetX`, `fx.set.pivotOffsetY`, `fx.set.pivotOffsetZ`, `fx.set.smoke`, `fx.set.raft`, `fx.set.dave`.
+They are written by the mod itself or only work on its built-in items.
 
-## Families
+## Families and base guns
+
+### Families
 
 Gun families: `Tub Turret`, `Utility Weapon`, `Heavy Weapon`, `Heavy+ Weapon`, `Medium Weapon`, `Rockets`,
 `Crew Weapons`.
@@ -375,7 +444,7 @@ Gun families: `Tub Turret`, `Utility Weapon`, `Heavy Weapon`, `Heavy+ Weapon`, `
 Torpedo families: `New Standard Torpedo Slot`, `Rear Torpedo Slot`, `Sub Chaser Side Slot`. The code also knows
 `Sub Chaser Depth Charge Rack Slot`, `Secondary Slot` and `Depth Charge Slot`, but no shipped template uses them.
 
-## Base guns
+### Base guns
 
 Stock gun names used in the shipped templates (for `base`, `fragment_from` and `sound_from`):
 
@@ -485,7 +554,7 @@ fx.set.nthMult=3
 fx.set.killAmmo=0.5
 ```
 
-## Checking your pack in weaponmod.log
+## Checking your pack
 
 `BoatCrewMod\weaponmod.log` has one line per pack, with how many templates, affixes and Uniques it holds and how many
 replace earlier ones, plus a `replaces the earlier 'X'` line for each replacement. Look for these lines:
@@ -493,7 +562,7 @@ replace earlier ones, plus a `replaces the earlier 'X'` line for each replacemen
 | Log line | Means |
 | --- | --- |
 | `<file>: unknown template key 'k'` (or `affix`, `unique`) | A key that is neither a block key nor a valid edit. It is ignored. Usually a typo, like `txt`. |
-| `unknown section ...; its lines are skipped` | A `[section]` name the pack reader does not know. |
+| `unknown section ...; its lines are skipped` | A `[...]` block name the pack reader does not know. |
 | `roll 'v' is not lo-hi` | The `roll` value did not parse. The affix uses `1-1`. |
 | `family_weight 'p' is not Family:number` | A bad `family_weight` pair. |
 | `'X': built_from 'Y' is not one of the mod's own guns; it is a plain <base>` | A misspelled `built_from`. |
@@ -502,10 +571,9 @@ replace earlier ones, plus a `replaces the earlier 'X'` line for each replacemen
 
 Things the log does **not** tell you:
 
-- A block missing a required key (`label`, `family`, `base`; or `name` plus an edit) is dropped with no line, but
-  it is still counted in the pack's line. If a block never shows up in game, check the required keys first.
+- A block missing a required key is dropped with no line, but it is still counted in the pack's line. If a block never
+  shows up in game, check the required keys first: `label`, `family` and `base` on a template; `name` and an edit line
+  on an affix; `name`, an edit line and `base` or `built_from` on a Unique.
 - A misspelled `fx.` name is accepted and does nothing.
 - A Unique with no matching `[template]` loads fine but never rolls.
-- An affix with `min_seats` never rolls if no boat in the scene has that base gun mounted.
-
-To test a new effect, raise its `weight`, or `unique_chance` in your own `drops.ini`, and open a few crates.
+- An affix with `min_seats` never rolls until a boat carrying that base gun has been loaded this session.

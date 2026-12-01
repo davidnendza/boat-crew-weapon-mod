@@ -966,13 +966,13 @@ Two traits that resize the same direction never go on one ship.
 ## Content packs (`BoatCrewMod\packs`)
 
 A content pack is an `.ini` file in `BoatCrewMod\packs` that adds guns, effects and Uniques without touching your
-`drops.ini`. Use the same `[template]`, `[affix]` and `[unique]` sections as `drops.ini`. Packs are read after
+`drops.ini`. Use the same `[template]`, `[affix]` and `[unique]` blocks (sections) as `drops.ini`. Packs are read after
 `drops.ini`, in file name order.
 Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](docs/CONTENT-PACKS.md).
 
 - An `[affix]` or `[unique]` with the same `name` as an existing one replaces it, so a pack can rebalance a built-in
-  effect or Unique. Uniques you already found take the new effects and text at the next start (their model and base
-  gun stay). An effect or Unique you switched off with `weight=0` stays off. A broken block replaces nothing.
+  effect or Unique. Uniques you already found take the new effects and text at the next start (their model, sound and
+  base gun stay). An effect or Unique you switched off with `weight=0` stays off. A block missing a required key replaces nothing.
 - `[drops]` settings in a pack are ignored; they belong in your own `drops.ini`.
 - Removing a pack is safe. Guns you already found keep their stats. A found Unique the pack added keeps its stats; one
   the pack replaced goes back to the built-in version.
