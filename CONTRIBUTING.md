@@ -10,6 +10,9 @@ How the code is laid out is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - Build: run `build.bat` (needs the Visual Studio 2019 or 2022 C++ build tools, x64). It writes `out\version.dll`.
 - Offline test of the crew report text: `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`.
+- Offline test of the `drops.ini` clean-out (`wm_drops_text.h`, the old-text tables in `wm_drops_data.h`):
+  `tools\build_drops_test.bat [BoatCrewMod folder]` must end with `ALL CHECKS PASSED`. It reads the maintainer's old
+  `drops.ini` backups from that folder (only reads them) and reports any it cannot find.
 - In game: copy `out\version.dll` next to `Boat Crew.exe` (with the game closed), play at least one battle, and check
   `BoatCrewMod\weaponmod.log`. Paste the lines that show your change working in the pull request. `debug=1` in
   `BoatCrewMod\drops.ini` gives a much more detailed log.
@@ -23,10 +26,14 @@ Breaking one of these can make an existing save load the wrong gun or lose a loa
   `kTurretGuns`, `kSideGrades`, `kUtilityGear` and `kPaint` at the end. To take one away, set `retired=1`.
   The hull camo schemes (`SCHEMES` in `tools/hull_camo.py`, generated into `kCamoSchemes`) follow the same rule: add
   at the end and never rename one. A save stores the scheme by name and co-op sends its position.
-- **Changed defaults need a migration.** New `[template]`, `[affix]` and `[unique]` blocks are added to existing
-  `drops.ini` files on their own. A changed line in an `[affix]` or `[unique]` block needs a row in `kAffixLineUpdates`
-  (`wm_drops_data.h`). A new or changed `[drops]` key needs a numbered `done < N` block in `MigrateDrops` and a higher
-  `kMigrations` (`wm_drops.h`). Never renumber old migrations.
+- **Changed defaults need a migration.** The built-in `[template]`, `[affix]` and `[unique]` blocks are read from the
+  DLL, so a new block needs nothing. Old `drops.ini` files still hold copies of older built-in text, and a copy is
+  only recognised as unchanged (and removed) when it matches the current block. So a changed line in a built-in
+  `[affix]` or `[unique]` needs a row in `kAffixLineUpdates`, and a whole changed `[unique]` a row in
+  `kUniqueBlockUpdates` (`wm_drops_data.h`). These content rows use `since=0` and never raise `kMigrations`. Put a row
+  before any row that changes its new line again, and never delete one. A new or changed `[drops]` key needs a
+  numbered `done < N` block in `MigrateDrops` and a higher `kMigrations` (`wm_drops.h`). Never renumber old
+  migrations.
 - **Co-op stays compatible.** Every player must run the same version. Don't change the message format in
   `wm_coop.h` (the `BCWM|` header with the version, the channel id) without bumping `kModVersion`.
 

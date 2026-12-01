@@ -858,7 +858,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
     and the newsreel in co-op.
   - **New in 0.9.10, least tested:** the helm view, the extra hull camos and kill markings in co-op, and torpedo
     kills in the kill markings.
-  - **Balance:** it is untested. Every number is in `BoatCrewMod\drops.ini`.
+  - **Balance:** it is untested. Every number is in `BoatCrewMod\drops.ini` and `BoatCrewMod\drops.default.ini`.
   - **Text:** if names ever show raw `<color=...>` text, set `color_text=0` in `drops.ini`.
 - **Enemy traits:** size traits rescale the whole ship. Resized ships floated and steered normally in testing; if one
     ever behaves oddly, set that trait's `weight=0` in `enemies.ini`.
@@ -872,7 +872,8 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
    `BoatCrewMod` folder, let Windows merge them: the download only adds model and sound files, your settings and guns
    stay.
 3. Start the game. The mod writes its settings (`drops.ini`, `enemies.ini`, `weapons.ini`) into the `BoatCrewMod` folder if
-   they are not there yet, and keeps a log there (`weaponmod.log`).
+   they are not there yet, and keeps a log there (`weaponmod.log`). `drops.default.ini` is rewritten at every start: it
+   shows the built-in guns, effects and Uniques for reference.
 
 ## Uninstall
 
@@ -935,13 +936,21 @@ and keeps a harmless `MOD_CAMO` entry the same way.
 Most of these can also be changed in game: **Mod Options** on the title screen and the loadout screen. Switches
 marked "Game needs a restart to take effect" are read once at launch: restart the game after changing them.
 
-When a new version adds effects, they are appended to your existing `drops.ini` at the next launch; your own changes
-stay. To switch an effect off, set its `weight=0` (a deleted effect is added back).
+The built-in guns, effects and Uniques are not in your `drops.ini`. The mod reads them from `version.dll` and writes a
+copy to `BoatCrewMod\drops.default.ini` at every start, for reference; edits to that file are ignored. A new version's
+guns and effects reach you on their own. Your `drops.ini` holds the settings above, plus any block you changed or added.
 
 `[template]` sections list the guns a drop can be based on. `[affix]` sections define the effects and `[unique]`
-sections the Uniques; you can edit them or add your own. The file explains each key. On an effect, `weight` sets how
+sections the Uniques. To change a built-in one, copy its whole block from `drops.default.ini` into `drops.ini` and
+edit it there. It replaces the built-in block with the same `name` (`label` and `family` for a `[template]`). To switch
+one off, copy it and set `weight=0`. A block missing a required key replaces nothing (the log says so). A block with a
+new name is added. The file explains each key. On an effect, `weight` sets how
 often it rolls, `not_families` keeps it off slot types, and `family_weight=Utility Weapon:4` makes it more likely on
 one slot type.
+
+A `drops.ini` from an older version holds a copy of every built-in block. At the first start of a newer version the mod
+backs it up to `drops.ini.bak-<version>`, removes the copies you never changed, and lists the blocks it kept as yours
+in `weaponmod.log`.
 
 ## Enemy settings (`BoatCrewMod\enemies.ini`)
 
@@ -967,12 +976,15 @@ Two traits that resize the same direction never go on one ship.
 
 A content pack is an `.ini` file in `BoatCrewMod\packs` that adds guns, effects and Uniques without touching your
 `drops.ini`. Use the same `[template]`, `[affix]` and `[unique]` blocks (sections) as `drops.ini`. Packs are read after
-`drops.ini`, in file name order.
+the built-in guns and effects and before your `drops.ini`, in file name order.
 Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](docs/CONTENT-PACKS.md).
 
 - An `[affix]` or `[unique]` with the same `name` as an existing one replaces it, so a pack can rebalance a built-in
   effect or Unique. Uniques you already found take the new effects and text at the next start (their model, sound and
-  base gun stay). An effect or Unique you switched off with `weight=0` stays off. A block missing a required key replaces nothing.
+  base gun stay). A block missing a required key replaces nothing.
+- Your `drops.ini` is read last: a block there with the same `name` (`label` and `family` for a `[template]`) wins over
+  the pack's, so an effect or Unique you switched off there with `weight=0` stays off. A pack's `[template]` is always
+  added.
 - `[drops]` settings in a pack are ignored; they belong in your own `drops.ini`.
 - Removing a pack is safe. Guns you already found keep their stats. A found Unique the pack added keeps its stats; one
   the pack replaced goes back to the built-in version.

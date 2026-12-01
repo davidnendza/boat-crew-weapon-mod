@@ -80,6 +80,7 @@ static void DLog(const char* fmt, ...) {
 #include "wm_inject.h"
 #include "wm_positions.h"
 #include "wm_drops_data.h"
+#include "wm_drops_text.h"                                          // drops.ini text rules (no game calls; tools/drops_split_test.cpp uses them too)
 #include "wm_drops.h"
 #include "wm_grid_pickups.h"
 #include "wm_loadout_screen.h"

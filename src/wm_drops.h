@@ -5,81 +5,29 @@ static void ClampCrateSettings() {
   if (g_crateChance < 0) g_crateChance = 0; if (g_crateChance > 1) g_crateChance = 1;
   if (g_crateBonusUses < 0) g_crateBonusUses = 0;
 }
-// The file's own line ending, read from its first line. One CRLF line added to an LF file must not switch every search
-// to CRLF: that once hid migrated=, re-ran every migration and glued the [drops] header to the next line (2026-11-29).
-static bool FirstLineCrlf(const std::string& t) { size_t f = t.find('\n'); return f != std::string::npos && f > 0 && t[f - 1] == '\r'; }
-// An existing drops.ini is never rewritten, so effects added in a newer version would never reach players who upgrade.
-// Every built-in [affix] whose name is
-// missing from the file is appended to it; the player's own edits stay. To switch an effect off, set its weight=0.
-static void MigrateDrops(const std::string& path) {
+// The whole file as bytes; false if it cannot be opened.
+static bool ReadWholeFile(const std::string& path, std::string& out) {
   FILE* f = fopen(path.c_str(), "rb");
-  if (!f) return;
-  std::string text; char buf[4096]; size_t n;
-  while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
+  if (!f) return false;
+  out.clear(); char buf[4096]; size_t n;
+  while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
   fclose(f);
-  std::string def = kDefaultDrops, add, names;
-  size_t pos = 0;
-  while ((pos = def.find("[template]\n", pos)) != std::string::npos) {
-    size_t end = def.find("\n[", pos + 11);
-    std::string block = def.substr(pos, end == std::string::npos ? std::string::npos : end + 1 - pos);
-    pos = end == std::string::npos ? def.size() : end + 1;
-    size_t lp = block.find("label="), fp = block.find("family=");
-    if (lp == std::string::npos || fp == std::string::npos) continue;
-    std::string label = block.substr(lp + 6, block.find('\n', lp) - lp - 6), fam = block.substr(fp + 7, block.find('\n', fp) - fp - 7);
-    if (text.find("label=" + label + "\nfamily=" + fam + "\n") != std::string::npos || text.find("label=" + label + "\r\nfamily=" + fam + "\r\n") != std::string::npos) continue;
-    add += "\n" + block; names += label + " (" + fam + ") ";
-  }
-  for (const char* head : { "[affix]\n", "[unique]\n" })
-  for (pos = 0; (pos = def.find(head, pos)) != std::string::npos; ) {
-    size_t end = def.find("\n[", pos + 8);
-    std::string block = def.substr(pos, end == std::string::npos ? std::string::npos : end + 1 - pos);
-    pos = end == std::string::npos ? def.size() : end + 1;
-    size_t np = block.find("name="); if (np == std::string::npos) continue;
-    std::string name = block.substr(np + 5, block.find('\n', np) - np - 5);
-    if (text.find("name=" + name + "\n") != std::string::npos || text.find("name=" + name + "\r\n") != std::string::npos) continue;
-    add += "\n" + block; names += name + " ";
-  }
+  return true;
+}
+// Brings an existing drops.ini up to date: the numbered [drops] migrations, old copies of built-in lines
+// (UpdateBuiltinCopies), then the removal of blocks that equal the built-in ones (StripDefaults), which are read from the
+// DLL. What stays is [drops] and the blocks the player changed or added. Before the first removal of a version the file
+// is copied to drops.ini.bak-<version>.
+static void MigrateDrops(const std::string& path) {
+  std::string text;
+  if (!ReadWholeFile(path, text)) return;
   std::string nl = FirstLineCrlf(text) ? "\r\n" : "\n", fixedNames;
   // migrated=N in [drops] records the numbered updates this file has had, so each applies once: a player who sets a
   // value back to an old default, or deletes an added line, keeps it. Entries with since=0 match
   // only text that is still exactly old and are safe to run every launch.
   const int kMigrations = 26;
-  int done = 0;
-  { size_t mp = text.find(nl + "migrated="); if (mp != std::string::npos) done = atoi(text.c_str() + mp + nl.size() + 9); }
-  for (const AffixLineUpdate& u : kAffixLineUpdates) {
-    if (u.since && u.since <= done) continue;
-    size_t np = text.find(std::string("name=") + u.name + nl);
-    if (np == std::string::npos || (np > 0 && text[np - 1] != '\n')) continue;
-    size_t bs = text.rfind('[', np), be = text.find(nl + "[", np);
-    if (bs == std::string::npos) bs = 0; if (be == std::string::npos) be = text.size();
-    if (u.oldLine) {
-      std::string ol = u.oldLine + nl;
-      size_t lp = text.find(ol, np);
-      if (lp == std::string::npos || lp >= be || text[lp - 1] != '\n') continue;   // edited by the player, or already new
-      text.replace(lp, ol.size(), *u.newLine ? u.newLine + nl : std::string());   // an empty newLine deletes the line
-    } else {
-      std::string key = std::string(u.newLine).substr(0, strchr(u.newLine, '=') - u.newLine + 1);
-      size_t kp = text.find(nl + key, bs);
-      if (kp != std::string::npos && kp < be) continue;               // the affix already has that key
-      text.insert(np + 5 + strlen(u.name) + nl.size(), u.newLine + nl);
-    }
-    fixedNames += std::string(u.name) + " ";
-  }
-  for (const UniqueBlockUpdate& u : kUniqueBlockUpdates) {
-    if (u.since <= done) continue;
-    std::string ob = u.oldBlock;
-    ob = WithNewlines(ob, nl);
-    size_t op = text.find(ob);
-    if (op == std::string::npos || (op > 0 && text[op - 1] != '\n')) continue;   // edited by the player, or already new
-    std::string head = std::string("[unique]\nname=") + u.name + "\n";
-    size_t dp = def.find(head); if (dp == std::string::npos) continue;
-    size_t de = def.find("\n[", dp + head.size());
-    std::string nb = def.substr(dp, de == std::string::npos ? std::string::npos : de + 1 - dp);
-    while (nb.size() > 1 && nb[nb.size() - 1] == '\n' && nb[nb.size() - 2] == '\n') nb.pop_back();   // the old block had no blank line
-    nb = WithNewlines(nb, nl);
-    text.replace(op, ob.size(), nb);
-    fixedNames += std::string(u.name) + " ";
-  }
+  int done = DropsMigrated(text, nl);
+  UpdateBuiltinCopies(text, nl, done, fixedNames);
   // [drops] settings whose defaults changed with the 2026-10-29 buff: a line still at the old default takes the new one,
   // and effect_counts / drawback_chance are written above uses= so they can be found. Only inside [drops]: the Lazarus
   // unique also has a uses=3 line.
@@ -353,16 +301,9 @@ static void MigrateDrops(const std::string& path) {
       if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "crew_stories crew_letters "; }
     }
   }
-  if (ds != std::string::npos && done < 24) {                          // balance pass: crate costs follow rarity, Uniques last 8
+  if (ds != std::string::npos && done < 24) {                          // balance pass: crate costs follow rarity (Uniques: UpdateBuiltinCopies)
     std::string ol = nl + "crate_cost=5,3,2" + nl; size_t lp = text.find(ol, ds);   // only a line still at the old default
     if (lp != std::string::npos && lp < dropsEnd(ds)) { text.replace(lp, ol.size(), nl + "crate_cost=2,3,4" + nl); fixedNames += "crate_cost "; }
-    int nu = 0;
-    for (size_t up = text.find("[unique]" + nl); up != std::string::npos; up = text.find("[unique]" + nl, up + 8)) {
-      size_t ue = text.find(nl + "[", up + 8); if (ue == std::string::npos) ue = text.size();
-      size_t lp = text.find(nl + "uses=6" + nl, up);
-      if (lp != std::string::npos && lp < ue) { text.replace(lp + nl.size(), 6, "uses=8"); nu++; }
-    }
-    if (nu) fixedNames += "uses(" + std::to_string(nu) + " uniques) ";
   }
   if (ds != std::string::npos && done < 25) {                          // kill_marks (0.9.10), under newsreel_keep=
     size_t de = dropsEnd(ds), sp = text.find(nl + "kill_marks=", ds);
@@ -385,20 +326,24 @@ static void MigrateDrops(const std::string& path) {
                      "# migrated: which of the mod's built-in updates this file has had (set by the mod; leave it)" + nl + line + nl);
     fixedNames += "migrated ";
   }
-  if (add.empty() && fixedNames.empty()) return;
-  if (!add.empty()) {
-    std::string head = std::string("\n# Guns, torpedoes, effects and Uniques added by BoatCrewWeaponMod ") + kModVersion + " (new since this file was made). Set weight=0 to switch one off.\n";
-    add = head + add;
-    add = WithNewlines(add, nl);
-    text += add;
+  std::string slim = text, kept, dups;
+  int stripped = StripDefaults(slim, kept, dups);
+  if (stripped) {
+    std::string bak = path + ".bak-" + kModVersion;
+    if (CopyFileA(path.c_str(), bak.c_str(), TRUE) || GetLastError() == ERROR_FILE_EXISTS) {   // the first backup of a version is the fullest
+      AddDefaultsPointer(slim, nl);
+      text = slim;
+      Log("drops.ini: backed up to %s; removed %d unchanged copies of built-in blocks (they are read from the mod, see drops.default.ini)", bak.c_str(), stripped);
+    } else { Log("drops.ini: could not back up (error %lu); left the built-in copies in place", GetLastError()); stripped = 0; }
   }
-  f = fopen((path + ".tmp").c_str(), "wb");
+  if (!kept.empty() && (stripped || !fixedNames.empty())) Log("drops.ini: your own blocks: %s", kept.c_str());
+  if (!dups.empty()) Log("drops.ini: more than one block for %s; the last one counts", dups.c_str());
+  if (!stripped && fixedNames.empty()) return;
+  FILE* f = fopen((path + ".tmp").c_str(), "wb");
   if (!f) return;
   fwrite(text.data(), 1, text.size(), f);
   FinishSave(f, path);
   if (!fixedNames.empty()) Log("drops.ini: updated built-in lines of %s", fixedNames.c_str());
-  if (add.empty()) return;
-  Log("drops.ini: added %s", names.c_str());
 }
 
 static std::string g_dropsFile = "drops.ini";                          // the file being read, for log lines: drops.ini or packs\<name>.ini
@@ -540,12 +485,13 @@ static bool FemaleKey(const std::string& k, const std::string& v) {
   int x = atoi(v.c_str()); g_femalePct = x < 0 ? 0 : (x > 100 ? 100 : x);
   return true;
 }
-// One file in the drops.ini format: drops.ini itself, or a content pack (pack = true). A pack may add [template], [affix]
-// and [unique] blocks but not [drops] settings, so installing one never changes a player's switches.
-static void ReadDropsFile(FILE* f, bool pack) {
-  char line[1024]; int sec = 0;
-  while (fgets(line, sizeof line, f)) {
-    std::string l = Trim(line);
+// Text in the drops.ini format: the built-in blocks, a content pack or drops.ini itself. Only drops.ini (pack = false)
+// may set [drops]: installing a pack never changes a player's switches.
+static void ReadDropsText(const std::string& text, bool pack) {
+  int sec = 0;
+  for (size_t ls = 0; ls < text.size(); ) {
+    size_t le = text.find('\n', ls); if (le == std::string::npos) le = text.size();
+    std::string l = Trim(text.substr(ls, le - ls)); ls = le + 1;
     if (l.empty() || l[0] == '#' || l[0] == ';') continue;
     if (l[0] == '[') {
       if (l == "[drops]") { sec = pack ? 0 : 1; if (pack) Log("%s: [drops] settings are ignored in a pack; set them in drops.ini", g_dropsFile.c_str()); }
@@ -597,24 +543,30 @@ static void ReadDropsFile(FILE* f, bool pack) {
   }
 }
 // Same rules as the clean-up at the end of LoadDrops: an entry failing them is dropped there.
+static bool Usable(const DropTemplate& t) { return !t.label.empty() && !t.family.empty() && !t.base.empty(); }
 static bool Usable(const Affix& a) { return !a.name.empty() && !a.ops.empty(); }
 static bool Usable(const UniqueDef& u) { return !u.name.empty() && !u.ops.empty() && !(u.base.empty() && u.builtFrom.empty()); }
-// Removes the entries before `start` that share a name with a usable one from `start` on, so a pack's [affix] or
-// [unique] replaces the built-in or earlier one of that name; a broken pack block replaces nothing. A player's
-// weight=0 (switched off) carries over. Returns how many were replaced; `start` follows the removals.
+// What an entry replaces: a [template] by label and family, an [affix] or [unique] by name.
+static std::string DropKey(const DropTemplate& t) { return t.label + " (" + t.family + ")"; }
+static std::string DropKey(const Affix& a) { return a.name; }
+static std::string DropKey(const UniqueDef& u) { return u.name; }
+// Each usable entry from `start` on removes every earlier entry with the same key, so the file read last wins (the
+// built-in blocks, then packs, then drops.ini); within one file the last block counts. A broken block replaces nothing.
+// Returns how many entries from earlier files were replaced; `start` follows the removals.
 template <class T> static int DropEarlier(std::vector<T>& v, size_t& start) {
   int n = 0;
   for (size_t i = start; i < v.size(); i++) {
-    if (!Usable(v[i])) continue;
-    for (size_t j = 0; j < start; j++)
-      if (v[j].name == v[i].name) {
-        if (v[j].weight <= 0 && v[i].weight > 0) { v[i].weight = 0; Log("%s: '%s' stays off (weight=0 in an earlier file)", g_dropsFile.c_str(), v[i].name.c_str()); }
-        Log("%s: replaces the earlier '%s'", g_dropsFile.c_str(), v[i].name.c_str()); v.erase(v.begin() + j); start--; i--; n++; break;
-      }
+    if (!Usable(v[i])) { Log("%s: '%s' is missing a required key (copy the whole block); it replaces nothing", g_dropsFile.c_str(), DropKey(v[i]).c_str()); continue; }
+    for (size_t j = 0; j < i; ) {
+      if (DropKey(v[j]) != DropKey(v[i])) { j++; continue; }
+      if (j < start) { Log("%s: replaces the earlier '%s'", g_dropsFile.c_str(), DropKey(v[i]).c_str()); start--; n++; }
+      else Log("%s: two blocks for '%s'; the last one counts", g_dropsFile.c_str(), DropKey(v[i]).c_str());
+      v.erase(v.begin() + j); i--;
+    }
   }
   return n;
 }
-// Content packs: every BoatCrewMod\packs\*.ini, in name order, read after drops.ini. Removing a pack never breaks a
+// Content packs: every BoatCrewMod\packs\*.ini, in name order, read after the built-in blocks and before drops.ini. Removing a pack never breaks a
 // save: found guns keep their own stats (inventory.ini stores the rolled numbers, not the affix names).
 static void LoadPacks() {
   std::string dir = g_folder + "\\packs"; CreateDirectoryA(dir.c_str(), nullptr);
@@ -626,10 +578,10 @@ static void LoadPacks() {
   std::sort(names.begin(), names.end());
   for (const std::string& n : names) {
     g_dropsFile = "packs\\" + n;
-    FILE* f = fopen((dir + "\\" + n).c_str(), "r");
-    if (!f) { Log("%s: could not be opened", g_dropsFile.c_str()); continue; }
+    std::string text;
+    if (!ReadWholeFile(dir + "\\" + n, text)) { Log("%s: could not be opened", g_dropsFile.c_str()); continue; }
     size_t t0 = g_templates.size(), a0 = g_affixes.size(), u0 = g_uniques.size();
-    ReadDropsFile(f, true); fclose(f);
+    ReadDropsText(text, true);
     int replaced = DropEarlier(g_affixes, a0) + DropEarlier(g_uniques, u0);
     Log("%s: %d templates, %d affixes, %d uniques (%d replace earlier ones)", g_dropsFile.c_str(), (int)(g_templates.size() - t0),
         (int)(g_affixes.size() - a0), (int)(g_uniques.size() - u0), replaced);
@@ -637,24 +589,26 @@ static void LoadPacks() {
   g_dropsFile = "drops.ini";
 }
 static void LoadDrops() {
-  std::string path = g_folder + "\\drops.ini";
+  std::string path = g_folder + "\\drops.ini", def = kDefaultDrops, text;
+  size_t c0 = def.find("\n[template]") + 1;                          // [drops] and the header before, the built-in blocks after
+  { FILE* d = fopen((g_folder + "\\drops.default.ini").c_str(), "wb"); if (d) { fputs(def.c_str(), d); fclose(d); } }   // reference copy, never read back
   MigrateDrops(path);
-  FILE* f = fopen(path.c_str(), "r");
-  if (!f) {
-    f = fopen(path.c_str(), "w");
-    if (f) { fputs(kDefaultDrops, f); fclose(f); }
-    Log("drops.ini did not exist; wrote the default one");
-    f = fopen(path.c_str(), "r");
-    if (!f) return;
-  }
-  ReadDropsFile(f, false);
-  fclose(f);
+  g_dropsFile = "built-in"; ReadDropsText(def.substr(c0), true);
   LoadPacks();
+  if (!ReadWholeFile(path, text)) {
+    FILE* f = fopen(path.c_str(), "w");                                 // text mode: CRLF, as the player's editor expects
+    if (f) { fputs(def.substr(0, c0).c_str(), f); fclose(f); }
+    Log("drops.ini did not exist; wrote the settings ([drops]); the built-in guns, effects and Uniques are in drops.default.ini");
+    ReadWholeFile(path, text);
+  }
+  g_dropsFile = "drops.ini";
+  size_t t0 = g_templates.size(), a0 = g_affixes.size(), u0 = g_uniques.size();
+  ReadDropsText(text, false);
+  int replaced = DropEarlier(g_templates, t0) + DropEarlier(g_affixes, a0) + DropEarlier(g_uniques, u0);
+  Log("drops.ini: %d templates, %d affixes, %d uniques of your own (%d replace built-in or pack ones)", (int)(g_templates.size() - t0),
+      (int)(g_affixes.size() - a0), (int)(g_uniques.size() - u0), replaced);
   LoadUnusual();
   for (size_t i = 0; i < g_uniques.size(); ) { if (g_uniques[i].name.empty() || (g_uniques[i].base.empty() && g_uniques[i].builtFrom.empty()) || g_uniques[i].ops.empty()) g_uniques.erase(g_uniques.begin() + i); else i++; }
-  for (Affix& a : g_affixes)
-    for (auto& r : kRetiredAffixes)
-      if (a.name == r[0] && a.text == r[1] && a.weight > 0) { a.weight = 0; Log("drops.ini: '%s' is no longer a random effect (edit its text to keep it)", a.name.c_str()); }
   for (size_t i = 0; i < g_templates.size(); ) { if (g_templates[i].label.empty() || g_templates[i].family.empty() || g_templates[i].base.empty()) g_templates.erase(g_templates.begin() + i); else i++; }
   for (size_t i = 0; i < g_affixes.size(); ) { if (g_affixes[i].name.empty() || g_affixes[i].ops.empty()) g_affixes.erase(g_affixes.begin() + i); else i++; }
   ClampCrateSettings();

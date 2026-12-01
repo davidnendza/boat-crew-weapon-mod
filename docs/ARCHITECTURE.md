@@ -17,7 +17,10 @@ How to contribute, and the rules for saves, migrations and comments, are in [CON
 
 - **Start.** `InitThread` reads the ini files in `BoatCrewMod\` (`weapons.ini`, `inventory.ini`, `drops.ini`,
   `enemies.ini`, `positions.ini`), then waits for the IL2CPP domain, resolves the API and installs the hooks. The save
-  and load hooks come later (`TryInstallPerSave`), normally from a game thread.
+  and load hooks come later (`TryInstallPerSave`), normally from a game thread. `LoadDrops` writes `drops.default.ini`
+  (a reference copy, never read), brings `drops.ini` up to date (`MigrateDrops`), then reads the built-in blocks,
+  `packs\*.ini` and `drops.ini` in that order. A later block with the same name (label and family for a template)
+  replaces an earlier one.
 - **Guns in the loadout.** `Hooked_Awake` runs after `WeaponSystem.Awake`. It appends the mod's guns to the slot's
   mounts list in a fixed order and adds matching entries to a private copy of the slot's `SelectionOrder`. A save
   stores the position of the chosen gun, which is why the gun tables are append only.
@@ -49,8 +52,9 @@ In include order.
 | `wm_gun_paint.h` | Paint schemes on found guns (`kPaint`) |
 | `wm_inject.h` | Building a gun's mount (`AddCloneMount`), the slot's order entries, the slot catalogue |
 | `wm_positions.h` | Stable positions (`positions.ini`), so saved positions keep pointing at the same gun |
-| `wm_drops_data.h` | The default `drops.ini` text (`kDefaultDrops`): loot templates, effects (affixes), Uniques, `kAffixLineUpdates` |
-| `wm_drops.h` | `MigrateDrops` (updating old `drops.ini` files), `LoadDrops`, rolling a drop, saving the inventory |
+| `wm_drops_data.h` | The built-in drops content, read from the DLL (`kDefaultDrops`: the `[drops]` defaults, loot templates, effects (affixes), Uniques) and the old texts that recognise outdated copies of it (`kAffixLineUpdates`, `kUniqueBlockUpdates`) |
+| `wm_drops_text.h` | `drops.ini` text rules with no game calls: old built-in lines brought up to date, unchanged copies of built-in blocks removed (`StripDefaults`); tested offline by `tools\build_drops_test.bat` |
+| `wm_drops.h` | `MigrateDrops` (the `[drops]` migrations, backing up and slimming old `drops.ini` files), `LoadDrops`, rolling a drop, saving the inventory |
 | `wm_grid_pickups.h` | The inventory grid limit, adding guns to boats that already exist, the RP crate pickup watcher |
 | `wm_loadout_screen.h` | The loadout screen: seat icons, `WeaponSystem.selectIndex`, emptying worn-out guns; `FaultFilter`, `PatchVtableEntry` |
 | `wm_inventory_window.h` | Uses per gun and the inventory window |
@@ -103,7 +107,7 @@ Other headers. The `crew_*.h` files are included at the top of `weaponmod.cpp`, 
   Read it where the effect happens with `ItemFx(item, "<key>")`. Most per-shot and kill effects live in
   `wm_gun_effects_shots.h` (`GfxShot`, `GfxKill`); crits are in `wm_crits_smoke.h`, the simple on-kill effects
   (ammo, repair, RP) in `wm_gun_effects.h`.
-- **A new Unique:** add a `[unique]` block in `kDefaultDrops`. It reaches existing `drops.ini` files on its own.
+- **A new Unique:** add a `[unique]` block in `kDefaultDrops`. It is read from the DLL; nothing to migrate.
 - **A changed default value:** see the migration rules in [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **A new Mod Options row:** add it to `ModOpts()` in `wm_windows.h`, next to rows of the same kind. The row names its
   file and key and points at the global the key is parsed into (the `[drops]` keys are parsed in `wm_drops.h`).
@@ -127,10 +131,10 @@ a gun reaches.
    "Custom gun models" in the README. Without a model the gun looks like its `base=` gun.
 3. **As loot.** Add a `[template]` line for it in `kDefaultDrops` (`wm_drops_data.h`), next to the other templates
    of its family, with `built_from=<the gun's name>` and a `label=` no other template of that family uses, written
-   directly before `family=`. New `[template]` blocks reach existing `drops.ini` files on their own, matched by
-   that label and family: a copied line with an unchanged label is skipped for every player who has a `drops.ini`.
+   directly before `family=`. It is read from the DLL; nothing to migrate. A player's `drops.ini` block with the
+   same label and family replaces it, so a copied line with an unchanged label would be hidden by such a block.
 4. **Its Unique (optional).** Add a `[unique]` block in `kDefaultDrops` with `built_from=<the gun's name>` and a
-   `name=` no other Unique uses (existing files get it by that name). Write the `line=` texts so they match the ops
+   `name=` no other Unique uses (a player's `drops.ini` block of that name replaces it). Write the `line=` texts so they match the ops
    below them, and write a projectile `style` as a number, not a name.
 5. **The README.** Add a row to the table of its family in "What it does".
 6. **Check.** `build.bat` builds. In game (or by the person who can run it): the gun shows in its slot on the loadout

@@ -6,7 +6,8 @@ The basics (where packs go, load order, what happens when you remove one) are in
 
 ## What a pack is
 
-A pack is an `.ini` file in `BoatCrewMod\packs`. It is read after `drops.ini`, in file name order. It holds blocks.
+A pack is an `.ini` file in `BoatCrewMod\packs`. Packs are read in file name order, after the mod's built-in blocks and
+before your own `drops.ini`. A pack holds blocks.
 A block starts with a line like `[affix]` and runs until the next such line (the log calls a block a section). There
 are three kinds:
 
@@ -26,10 +27,12 @@ A few words used on this page:
 
 Rules for names that already exist:
 
-- A `[template]` is always added. One with the same `label` as an earlier one does not replace it.
-- An `[affix]` or `[unique]` with the same `name` as an earlier one replaces it. If the earlier one was switched off
-  with `weight=0`, it stays off.
-- A block that is missing a required key replaces nothing.
+- A `[template]` in a pack is always added, even with the same `label` and `family` as a built-in one.
+- An `[affix]` or `[unique]` with the same `name` as an earlier one replaces it.
+- A player's `drops.ini` is read last. A block there replaces the built-in and pack blocks with the same `name`
+  (`label` and `family` for a `[template]`). So an effect a player switched off there with `weight=0` stays off, and a
+  player's copy of a block wins over your pack's version of it.
+- A block that is missing a required key replaces nothing (the log says so).
 
 New to packs? Start with [Your first pack](#your-first-pack), then use the rest of this page to look things up.
 
