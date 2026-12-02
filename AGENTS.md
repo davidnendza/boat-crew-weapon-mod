@@ -31,6 +31,8 @@ Read these two files before changing anything:
 
 - `build.bat` must build with no errors (Visual Studio 2019 or 2022 C++ build tools, x64). It writes `out\version.dll`.
 - If you touched any `crew_*.h` file or `talk_lines.h`, `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`.
+- If you added an effect or stat key to `kDefaultDrops`, `python tools\check_pack_doc.py` must end with `OK`. Fix it
+  by documenting the key in `docs/CONTENT-PACKS.md`.
 - You can't run the game. Say so in the pull request ("built, not tested in game") and list what a person should
   check in `BoatCrewMod\weaponmod.log` after a battle. Don't claim a change works in game unless someone ran it.
 
