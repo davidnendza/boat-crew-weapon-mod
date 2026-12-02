@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: Mod version
-      description: The last line that starts with `---- BoatCrewWeaponMod` in `BoatCrewMod\weaponmod.log`, or the release zip you installed.
+      description: The version in the last line that has `---- BoatCrewWeaponMod` in it, in `BoatCrewMod\weaponmod.log` (each line starts with the time), or the release zip you installed.
       placeholder: "0.9.13"
     validations:
       required: true
