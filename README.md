@@ -1,4 +1,4 @@
-# Boat Crew Weapon Mod 0.9.13
+# Boat Crew Weapon Mod 0.9.14
 
 **Random gun loot, new WW2 guns, tougher enemies and a crew with a story.**
 
@@ -482,6 +482,20 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 
 ## Changes
 
+- **0.9.14, content packs:**
+  - **Content packs:** share guns, effects and Uniques as a file or folder in `BoatCrewMod\packs`, with no change to
+    the mod itself. A pack can add new guns (`[item]`), loot templates, effects and Uniques, and a folder pack can
+    bring its own models and sounds. To install a pack, drop it in; to remove it, delete it. See
+    [Content packs](#content-packs-boatcrewmodpacks).
+  - **A small `drops.ini`:** the mod's built-in templates, effects and Uniques are now read from the mod itself, so
+    `drops.ini` holds only your settings and the blocks you wrote or changed. On the first launch the mod makes a
+    backup, then removes its own unchanged copies from your file. Your settings, your changed blocks and your comments
+    stay.
+  - **`sound=` for your own guns:** a gun in `weapons.ini` or a pack can play a sound file of its own on each shot.
+  - **Fixes:** a save with more boats than the roster's reserve panel holds no longer respawns a boat again and
+    again; a gun you drag in the inventory is drawn over the footer, the buttons and the crate strip; Mod Options and
+    What's New close when the screen changes.
+  - **Co-op:** 0.9.14 does not sync with 0.9.13, so everyone needs 0.9.14.
 - **0.9.13, the Octuple:**
   - **New side-grade: QF 2-pdr Octuple**, the Royal Navy's eight-barrel pom-pom (mounting Mark VI) on the Bofors,
     for Heavy and Heavy+ slots (a Discord suggestion). Four times the Bofors' fire rate from a 56-round belt, but softer,

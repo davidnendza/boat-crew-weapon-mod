@@ -359,6 +359,12 @@ static void OptionsWindow(int type, Vec2 mouse) {
 
 // What's New: the README's change lists, shortened, newest first. Keep the secret tier out of it, as out of the README.
 static const char* kChangelog =
+  "## 0.9.14 - Content packs\n"
+  "- Content packs: share guns, effects and Uniques as a file or folder in BoatCrewMod\\packs. A pack can add new guns, loot templates, effects and Uniques, and a folder pack can bring its own models and sounds. Drop a pack in to install it, delete it to remove it. The README has the details.\n"
+  "- A small drops.ini: the mod's built-in templates, effects and Uniques are now read from the mod itself, so drops.ini holds only your settings and the blocks you wrote or changed. A backup is made first; your settings, changed blocks and comments stay.\n"
+  "- sound= for your own guns: a gun in weapons.ini or a pack can play a sound file of its own on each shot.\n"
+  "- Fixes: a save with more boats than the roster's reserve panel holds no longer respawns a boat again and again; a dragged gun is drawn over the inventory's footer, buttons and crate strip; Mod Options and What's New close when the screen changes.\n"
+  "- Co-op: 0.9.14 does not sync with 0.9.13, so everyone needs 0.9.14.\n\n"
   "## 0.9.13 - The Octuple\n"
   "- New side-grade for Heavy and Heavy+ slots: the QF 2-pdr Octuple, the Royal Navy's eight-barrel pom-pom on the Bofors. Four times the Bofors' fire rate from a 56-round belt, but softer, scattered shells and a long re-belt; the Bofors' two gunners work it. Also as loot, with its own Unique: Eight Bells.\n"
   "- Dump files are back: the game writes its Definitions\\Dump reference files again when that folder is missing or empty, then the mod skips them so loads stay fast. Delete the Dump folder to get fresh ones.\n"
