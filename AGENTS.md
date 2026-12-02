@@ -13,11 +13,14 @@ Read these two files before changing anything:
 
 - **`src/wm_*.h` are not headers.** They are pieces of one file (`weaponmod.cpp` includes them in a fixed order) and
   share its `static` functions and globals. Don't add include guards, don't include them anywhere else, and don't
-  reorder them.
+  reorder them. The one exception: `tools/drops_split_test.cpp` includes `wm_drops_data.h` and `wm_drops_text.h`, so
+  keep those two free of game calls.
 - **The gun tables are append only.** Add new entries to `kTurretGuns`, `kSideGrades`, `kUtilityGear` and `kPaint`
   at the end, never in the middle, and never rename or delete one. Saves store positions, not names.
-- **A changed default needs a migration.** Editing a default in `kDefaultDrops` does nothing for players who already
-  have a `drops.ini`. Follow the migration rules in CONTRIBUTING.md and never renumber an old migration.
+- **A changed default needs a migration.** Built-in blocks are read from the DLL. A changed built-in `[affix]` or
+  `[unique]` line still needs a numbered row in `kAffixLineUpdates` (or `kUniqueBlockUpdates`), so copies an older DLL
+  re-appends after a downgrade are recognised; `[drops]` changes take a numbered migration. Raise `kMigrations` for
+  either. Follow the rules in CONTRIBUTING.md and never renumber an old migration.
 - **Generated files.** `wm_hull_camo_data.h` comes from `tools/hull_camo.py` and `wm_kill_marks_data.h` from
   `tools/kill_marks.py`. The `.obj` models in `models/` come from the scripts in `tools/`. Change the script and run
   it instead of editing the output.
@@ -31,6 +34,8 @@ Read these two files before changing anything:
 
 - `build.bat` must build with no errors (Visual Studio 2019 or 2022 C++ build tools, x64). It writes `out\version.dll`.
 - If you touched any `crew_*.h` file or `talk_lines.h`, `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`.
+- If you touched `wm_drops_text.h` or the update tables in `wm_drops_data.h`, `tools\build_drops_test.bat` must end
+  with `ALL CHECKS PASSED`.
 - If you added an effect or stat key to `kDefaultDrops`, `python tools\check_pack_doc.py` must end with `OK`. Fix it
   by documenting the key in `docs/CONTENT-PACKS.md`.
 - You can't run the game. Say so in the pull request ("built, not tested in game") and list what a person should

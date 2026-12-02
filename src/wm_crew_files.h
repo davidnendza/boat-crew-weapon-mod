@@ -323,7 +323,8 @@ static void AarBlockStock(bool block) {
 static void AfterActionGui() {
   static int lastAct = -2; static int shownSeq = 0;
   int act = LastActivity();
-  if (act != lastAct) { Log("after-action report: screen %d -> %d (drawn via %s, report of %d paragraph(s))", lastAct, act, g_guiDrawHost >= 0 ? g_guiHosts[g_guiDrawHost].cls : "none", (int)g_aarParas.size()); lastAct = act; }
+  if (act != lastAct) { Log("after-action report: screen %d -> %d (drawn via %s, report of %d paragraph(s))", lastAct, act, g_guiDrawHost >= 0 ? g_guiHosts[g_guiDrawHost].cls : "none", (int)g_aarParas.size()); lastAct = act;
+    g_optOpen = g_newsOpen = false; }                                  // a window left open before the battle must not pop up on the next screen
   // shortcut: raw may stay 9 after quitting to title from this screen; guard if seen
   if (act != 9) { g_aarOpen = false; g_mailOpen = false; if (g_letterAct == 9) g_letterOpen = false; AarBlockStock(g_fileOpen || g_letterOpen); return; }   // the crew files window may hold the block on its screen
   int type = 0; Vec2 mouse = {};

@@ -14,9 +14,10 @@ static std::vector<std::string>* PosList(const std::string& family, bool create)
 
 // Save files are written to <name>.tmp and then moved over the real file, so a crash mid-write never leaves a half file.
 static FILE* OpenForSave(const std::string& path) { return fopen((path + ".tmp").c_str(), "w"); }
-static void FinishSave(FILE* f, const std::string& path) {
+static bool FinishSave(FILE* f, const std::string& path) {
   bool ok = fflush(f) == 0; fclose(f);
-  if (!ok || !MoveFileExA((path + ".tmp").c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) Log("could not replace %s (error %lu)", path.c_str(), GetLastError());
+  if (!ok || !MoveFileExA((path + ".tmp").c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { Log("could not replace %s (error %lu)", path.c_str(), GetLastError()); return false; }
+  return true;
 }
 
 // A found gun fits every gun slot its stock gun goes in, as in the game. Its family= is the slot it dropped for. Which
