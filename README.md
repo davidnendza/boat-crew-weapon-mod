@@ -68,7 +68,8 @@ Loot, Arsenal, Visuals, Enemies, Crew and Co-op. The same switches are in `BoatC
 - `kill_marks=0` hides the kill markings on the hull (new in 0.9.10).
 - `turret_guns=0` and `side_grades=0` hide the new guns; `killcam=0` turns off the kill cam.
 
-Enemy traits are in `BoatCrewMod\enemies.ini`, and you can write your own guns in `BoatCrewMod\weapons.ini`.
+Enemy traits are in `BoatCrewMod\enemies.ini`. You can write your own guns in `BoatCrewMod\weapons.ini`, or share guns,
+effects and Uniques as a content pack in `BoatCrewMod\packs` (see [Content packs](#content-packs-boatcrewmodpacks)).
 
 ## Co-op
 
@@ -163,7 +164,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
     and the letters and mail (`crew_letters`, since 0.9.8) can be switched off; the crew files are always kept. A portrait can show NO PHOTO. Two crew with the same name, eyes and brows share
     one file.
 - **Battle newsreel (new in 0.9.6).** A second camera films the best moments of each battle and, when the battle
-  ends, writes them as a black-and-white, old-film-style GIF (640x360, 20 frames a second, up to about 60 s) to
+  ends, writes them as a black-and-white, old-film-style GIF (640x360, 10 frames a second, up to about 2 minutes) to
   `BoatCrewMod\newsreels\newsreel_<date>_<time>.gif`. It films planes going down (a chase camera follows the
   falling plane), enemy ships sinking (circling at a distance that fits the ship, until it goes under), planes swooping
   in close, and your own crew on deck while your guns fire: gunners from over the shoulder, ammo runners from behind.
@@ -287,15 +288,16 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 - **Torpedo kill cam (new in 0.9.1).** When one of your torpedoes is about to hit a ship, the camera follows it in slow
   motion (single player only). `killcam=0` turns it off; `killcam_cooldown` and `killcam_slow` tune it.
 - **Crew weapon looks (new in 0.9.1).** Your crew's handheld weapons are easier to follow:
-  - **Red tracers** (`crew_tracers`): shots from the BAR, handheld M1919, Thompson, Johnson and Boys fly red tracers.
-    The Bazooka's rockets and the grenade launcher's grenades keep their look, and a found crew weapon with a rarity or
-    cosmetic tracer color keeps that color.
+  - **Red tracers** (`crew_tracers`): shots from the crew's bullet weapons (the BAR, handheld M1919, Thompson, Johnson,
+    Boys, M2 Stinger, M1 Garand and Bren Mk I) fly red tracers. The rockets, bombs and grenades of the Bazooka, PIAT,
+    grenade launcher and Type 89 Knee Mortar keep their look, and a found crew weapon with a rarity or cosmetic tracer
+    color keeps that color.
   - **Marker** (`crew_marker`): a square over a crew member who is aiming. It is dim while they aim, turns bright red
     once they are ready and flashes yellow on each shot.
   - **Aim line** (`crew_aim_line`): a line from the crew member's weapon to their target, dashed while they aim, solid
     once they are ready, bright on each shot.
   All three are on by default and show on your own boat in battle only. Each can be switched off in **Mod Options**
-  (Crew Weapons) or in `drops.ini`. Crew only fire at enemies within 270 m (the game's own rule), so the marker and
+  (Crew tab) or in `drops.ini`. Crew only fire at enemies within 270 m (the game's own rule), so the marker and
   line only appear when a target is that close. `weaponmod.log` lists what your crew aimed and fired at, with a
   summary after each battle.
 - **Female crew (new in 0.9.3).** A quarter of the crew are women by default (`female_crew`), enemy crews too, with
@@ -306,7 +308,8 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   (gold, 1.75x HP and two or three traits). A tag over the ship shows its name and traits, and the kill feed announces
   it when it appears. Traits:
   - **Armored** (2x HP), **Swift** (faster), **Hard-Hitting** (its shots do +50% damage), **Loaded** (+100 RP when
-    sunk), **Ironclad** (Elite only: 3x HP, a little slower).
+    sunk), **Volatile** (explodes when it sinks and hurts your side within 40 m), **Armed** (Elite only: it carries the
+    gun it will drop, and its guns fire with that gun's effects) and **Ironclad** (Elite only: 3x HP, a little slower).
   - Size traits: **Long Boi** (longer and tougher), **Short King** (shorter and faster), **Thicc** (wider, tougher,
     slower), **Noodle** (thinner and faster), **Chonker** (bigger all over) and **Smol** (smaller all over, faster).
   Sinking one drops a gun into your loot grid (Rare: Uncommon or better, Elite: Rare, and since 0.9.8 sometimes a Unique) and gives extra call-in progress
@@ -385,11 +388,11 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   | 3.7 cm Flak M42 | Heavy, Heavy+ | Bofors | same | Faster fire, 8-round clips, lighter shells: better against planes |
   | QF 6-pdr Molins | Heavy, Heavy+ | 3-inch | +15% | Autoloader: faster fire, flatter shells, far less blast |
   | 8.8 cm Flak 36 | Heavy, Heavy+ | 3-inch | +50% | The 88: heavier shell, bigger blast, longer reach, three rounds a load, fewer shells carried, slower rate |
-  | Type 96 25 mm Triple | Heavy, Heavy+ | Twin Oerlikon | +25% | Three barrels and heavier shells, but scattered and shorter-ranged |
+  | Type 96 25 mm Triple | Heavy, Heavy+ | Twin Oerlikon | +40% | Three barrels and heavier shells, but scattered and shorter-ranged |
   | 2 cm Flakvierling 38 | Heavy, Heavy+, Medium | Elco Thunderbolt | same | Slower, but faster shells, tighter aim, bigger magazine; gun shield since 0.9.6 (looks only) |
   | T-34 Turret 76 mm | Heavy, Heavy+ | 3-inch | -40% | A tank turret: six ready rounds, but a slower shell, shorter reach and slightly slower fire |
   | 1.1-inch Chicago Piano | Heavy, Heavy+ | Dual Bofors | -30% | Quad 1.1-inch: faster fire from 32-round loads, but small shells with little blast, shorter reach |
-  | QF 2-pdr Single | Heavy, Heavy+ | Bofors | -15% | A 56-round belt, but slower fire, softer and slower shells, a long re-belt |
+  | QF 2-pdr Single | Heavy, Heavy+ | Bofors | -10% | A 56-round belt, but slower fire, softer and slower shells, a long re-belt |
   | 3.7 cm SK C/30 | Heavy, Heavy+ | Bofors | -40% | Very slow, 2-round loads, but very accurate, with fast, flat shells and a longer reach |
   | Breda 37/54 Twin | Heavy, Heavy+ | Dual Bofors | -20% | Slower and a little softer, but steadier, with a quick reload |
   | 8 cm Type 3 | Heavy+ | 3-inch | +35% | A heavier, faster shell at a slightly slower rate |
@@ -406,7 +409,7 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   | 7.5 cm Pak 40 | Utility | 75 mm howitzer | +35% | A fast, flat shell that hits hard, but a small burst and a slower reload |
   | 45 mm 21-K | Utility | 37 mm AT | +10% | A much wider burst, but a bit softer and slower, slower reload |
   | Type 1 47 mm AT | Utility | 37 mm AT | +15% | Hits harder with a faster shell, but a smaller burst and a slower reload |
-  | Blacker Bombard | Utility | 37 mm AT | -30% | A slow, lobbed bomb: hard hit, bigger blast, but short reach (about 720 m) and a slow reload |
+  | Blacker Bombard | Utility | 37 mm AT | -30% | A slow bomb lobbed in a high arc: hard hit, bigger blast, but it reaches only about 1.5 km, scatters more and reloads slowly |
   | 380mm RW 61 | Utility | 75 mm howitzer | +200% | The Sturmtiger's 38 cm rocket mortar: one huge rocket-assisted shell (it crawls out of the barrel, then speeds away) with a 165 m blast, two carried, 60 s reload, ten ammo crates make one round: never fire it at anything close |
   | 7.2-inch Woofus | Rockets | Mk50 | +20% | Four huge rockets a load |
   | Land Mattress | Rockets | Mk50 Modded | same | A big salvo of small, scattered rockets |
@@ -440,12 +443,15 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
   `sound_from=25 mm Type96`) makes a gun fire with another gun's sounds; the names are the `base=` names in
   `weaponmod.log` or the file names in `Boat Crew_Data\GameData\Definitions\Dump\Guns` (the game writes them at launch
   when that folder is missing or empty; delete the `Dump` folder to get fresh ones, at the cost of one slow launch).
+  `sound=<file>` plays a sound file of your own from `BoatCrewMod\sounds` on each shot, on top of the gun's normal
+  sound (`.wav`, `.ogg`, `.mp3` or `.flac`; `sound=bang` means `bang.wav`).
   `projectile_from=<stock gun>` makes it fire copies of that gun's shells (its `proj.*` edits then change those),
   `elevation=<down>,<up>` limits the barrel to those angles in degrees (`elevation=-5,30`: 5 below level to 30 up;
   crew and automatic fire skip targets outside them) and `crew_offset=<x>,<y>,<z>` moves the crew's spots and hand
   holds at the gun by that many metres (x to the gun's right, y up, z forward); `pivot_offset=<x>,<y>,<z>` moves the point the
   barrel elevates around (with the barrel and the model) the same way. `crates_per_round=<N>` (2-100): only
-  every Nth ammo crate a loader brings adds rounds.
+  every Nth ammo crate a loader brings adds rounds. To share guns with other players, put the same `[item]` blocks in a
+  content pack instead: see [Content packs](#content-packs-boatcrewmodpacks).
 - **Custom gun models (experimental).** A hand-made gun can wear its own 3D model: see "Custom gun models" below.
 - **Helm view (new in 0.9.10).** Press Insert in a battle and the camera sits in the head of the crew member at the
   helm; press Insert again to get the game camera back. Move the mouse to look around: the further the cursor is
@@ -921,6 +927,8 @@ and keeps a harmless `MOD_CAMO` entry the same way.
 | `crew_tracers`, `crew_marker`, `crew_aim_line` | Crew weapon looks, only on your own boat: red tracers on handheld weapons, a marker over a crew member who is aiming, a line to their target (`0` = off) |
 | `crew_talk` | Your crew speak up in battle: lines over their heads, battle chatter and the roll call (default `1`; `0` = the crew never speak). Switchable while playing |
 | `crew_chatter` | How often the crew talk: `0.25` = rarely, `1` = normal, `2` = a lot (default `1`). Switchable while playing |
+| `crew_stories` | The after-action report that opens after each battle (default `1`; `0` = it never opens, the crew files still keep each battle). Mod Options, Crew tab; switchable while playing |
+| `crew_letters` | Letters home to the families of crew you lose, and mail call (default `1`; `0` = neither is offered, no new mail comes and the crew do not talk about letters). Mod Options, Crew tab; switchable while playing |
 | `effect_streaks` | Green streak from the wreck to your boat on a kill that repairs your hull, and a bright streak on each chain leap (`0` = off) |
 | `barrel_smoke`, `barrel_smoke_after`, `barrel_smoke_seconds` | Smoking barrels after a long burst: on/off (`0` = off), seconds of steady fire before a gun smokes, and how long it smokes (each 1 to 15, default `4`; looks only) |
 | `female_crew` | Percent of crew members who are women, enemy crews too (default `25`; `0` = stock figures and hair, and stock names for new crew). New women get women's first names; crew you have keep their names. A crew member's gender is stored once decided, so a later change only affects new crew and crew not seen yet. Co-op players with the mod see the owner's choice |
@@ -982,7 +990,7 @@ A content pack is an `.ini` file in `BoatCrewMod\packs`, or a folder there with 
 `[affix]` and `[unique]` blocks (sections) as `drops.ini`, plus `[item]` blocks for new guns of the pack's own, with
 their own models and an extra sound on each shot (`sound=`). Packs are read after the built-in guns and effects and
 before your `drops.ini`, in file name order.
-Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](docs/CONTENT-PACKS.md).
+Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/CONTENT-PACKS.md).
 
 - An `[affix]` or `[unique]` with the same `name` as an existing one replaces it, so a pack can rebalance a built-in
   effect or Unique. Uniques you already found take the new effects and text at the next start (their model, sound and
@@ -1031,7 +1039,7 @@ BoatCrewMod\packs\dragon-guns\
   sounds\dragon_roar.wav   played on each shot (sound=dragon_roar)
 ```
 
-The full `guns.ini` for it is in [A folder pack example](docs/CONTENT-PACKS.md#a-folder-pack-example-a-new-gun-with-its-own-model-and-sound).
+The full `guns.ini` for it is in [A folder pack example](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/CONTENT-PACKS.md#a-folder-pack-example-a-new-gun-with-its-own-model-and-sound).
 
 ## Custom gun models (experimental)
 

@@ -9,12 +9,20 @@ How the code is laid out is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Build and test
 
 - Build: run `build.bat` (needs the Visual Studio 2019 or 2022 C++ build tools, x64). It writes `out\version.dll`.
-- Offline test of the crew report text: `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`.
+- Offline test of the crew text: `tools\build_report_test.bat` must end with `ALL CHECKS PASSED`. It runs only the
+  report checks. For crew talk changes also run `tools\out\crew_report_test.exe talk`. For crew file, letter or mail
+  changes also run `tools\out\crew_report_test.exe life <folder>` with a folder of battle dumps (`.bcb` files; the
+  game writes them to `BoatCrewMod\battles`). Each must print `ALL CHECKS PASSED`.
 - Offline test of the `drops.ini` clean-out (`wm_drops_text.h`, the old-text tables in `wm_drops_data.h`):
   `tools\build_drops_test.bat [BoatCrewMod folder]` must end with `ALL CHECKS PASSED`. It reads the maintainer's old
   `drops.ini` backups from that folder (only reads them) and reports any it cannot find.
-- In game: copy `out\version.dll` next to `Boat Crew.exe` (with the game closed), play at least one battle, and check
-  `BoatCrewMod\weaponmod.log`. Paste the lines that show your change working in the pull request. `debug=1` in
+- Check of the content pack reference: `python tools\check_pack_doc.py` must end with `OK`. Run it when you add an
+  effect or stat field to the built-in blocks in `wm_drops_data.h`, or edit `docs/CONTENT-PACKS.md`. Fix a failure by
+  documenting the key in `docs/CONTENT-PACKS.md`.
+- In game: with the game closed, run `.\install.ps1` (add `-GamePath "<game folder>"` if it cannot find the game). It
+  copies `out\version.dll` next to `Boat Crew.exe`, copies `models\` and `sounds\` into `BoatCrewMod\models` and
+  `BoatCrewMod\sounds`, and keeps the previous log as `BoatCrewMod\weaponmod.prev.log`. Play at least one battle and
+  check `BoatCrewMod\weaponmod.log`. Paste the lines that show your change working in the pull request. `debug=1` in
   `BoatCrewMod\drops.ini` gives a much more detailed log.
 - Say what you tested and what you did not (co-op, a fresh save, an old save).
 
@@ -23,7 +31,9 @@ How the code is laid out is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Breaking one of these can make an existing save load the wrong gun or lose a loadout.
 
 - **The gun tables are append only.** A save stores the position of the chosen gun, not its name. Add new entries to
-  `kTurretGuns`, `kSideGrades`, `kUtilityGear` and `kPaint` at the end. To take one away, set `retired=1`.
+  `kTurretGuns`, `kSideGrades`, `kUtilityGear` and `kPaint` at the end, and never rename a gun: positions are
+  remembered by item name. To take a gun away, set `retired=1` on its item. To take a paint scheme out of the drops,
+  set its `rolled` flag to `false` and leave the row in place.
   The hull camo schemes (`SCHEMES` in `tools/hull_camo.py`, generated into `kCamoSchemes`) follow the same rule: add
   at the end and never rename one. A save stores the scheme by name and co-op sends its position.
 - **Changed defaults need a migration.** The built-in `[template]`, `[affix]` and `[unique]` blocks are read from the
@@ -31,7 +41,9 @@ Breaking one of these can make an existing save load the wrong gun or lose a loa
   `MigrateDropsText` and a higher `kMigrations` (`wm_drops_text.h`). A changed line in a built-in `[affix]` or
   `[unique]` needs a row in `kAffixLineUpdates`, and a whole changed `[unique]` a row in `kUniqueBlockUpdates`
   (`wm_drops_data.h`), with `since=N` and a higher `kMigrations` like any migration. Put a row before any row that
-  changes its new line again, and never delete one. Never renumber old migrations.
+  changes its new line again, and never delete one. Never renumber old migrations. To take a built-in `[affix]` out
+  of the random pool, delete its block and add a row with its name and text to `kRetiredAffixes` (`wm_drops_data.h`),
+  so an untouched copy in an old `drops.ini` is removed or switched off instead of read as the player's own.
 - **How old copies leave `drops.ini`.** Files from before the split hold a copy of every built-in block. Migration 27
   removes, once, every copy that equals the current built-in block after the update rows ran (a backup is made
   first). From then on a copy the player pastes in stays. The only blocks removed later are ones an older DLL

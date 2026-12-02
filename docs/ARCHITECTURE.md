@@ -6,10 +6,11 @@ on everything is found by name through the IL2CPP C API (`il2cpp_class_from_name
 and so on), so a game update usually only breaks what was renamed.
 
 `weaponmod.cpp` itself holds only the start and the end: the includes, the export forwards, the log and `kModVersion`
-at the top; the `WeaponSystem.Awake` hook, the hook installer, the load watch (debug=1), `InitThread` and `DllMain` at the bottom. Everything in
-between is `#include`d from `src/wm_*.h` in a fixed order. It is still one translation unit (a "unity build"), so the
-fragments share the file's `static` functions and globals and must stay in that order. They are not standalone
-headers. `tools/split_check.py` puts them back together to compare with an older single-file version.
+at the top; the `WeaponSystem.Awake` hook, the hook installer, the load watch (debug=1), the launch-time Dump skip
+(`SkipGameDump`), `InitThread` and `DllMain` at the bottom. Everything in between is `#include`d from `src/wm_*.h` in
+a fixed order. It is still one translation unit (a "unity build"), so the fragments share the file's `static`
+functions and globals and must stay in that order. They are not standalone headers. `tools/split_check.py` puts them
+back together to compare with an older single-file version.
 
 How to contribute, and the rules for saves, migrations and comments, are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -17,10 +18,15 @@ How to contribute, and the rules for saves, migrations and comments, are in [CON
 
 - **Start.** `InitThread` reads the ini files in `BoatCrewMod\` (`weapons.ini`, `inventory.ini`, `drops.ini`,
   `enemies.ini`, `positions.ini`), then waits for the IL2CPP domain, resolves the API and installs the hooks. The save
-  and load hooks come later (`TryInstallPerSave`), normally from a game thread. `LoadDrops` writes `drops.default.ini`
-  (a reference copy, never read), brings `drops.ini` up to date (`MigrateDrops`), then reads the built-in blocks,
-  `packs\*.ini` and `drops.ini` in that order. A later block with the same name (label and family for a template)
-  replaces an earlier one. Pack files (`PackFiles`: `packs\*.ini` and `packs\<folder>\*.ini`) are read twice:
+  and load hooks come later (`TryInstallPerSave`), normally from a game thread. Before the API is resolved,
+  `SkipGameDump` patches out the game's launch-time write of its `Definitions\Dump` files (it starves the thread pool
+  and slows a save load). The patch is at a fixed address guarded by a byte check, so after a game update it logs and
+  leaves the game alone. It is skipped while `Dump\Guns` holds no non-empty file (`GameDumpPresent`), so the game
+  still writes the files once. `LoadDrops` writes `drops.default.ini` (a reference copy, never read), brings
+  `drops.ini` up to date (`MigrateDrops`), then reads the built-in blocks, `packs\*.ini` and `drops.ini` in that
+  order. A later `[affix]` or `[unique]` with the same name replaces an earlier one. A `[template]` in `drops.ini`
+  replaces an earlier one with the same label and family; a `[template]` in a pack is always added. Pack files
+  (`PackFiles`: `packs\*.ini` and `packs\<folder>\*.ini`) are read twice:
   `LoadItems` takes their `[item]` guns first (marked `builtIn`, like the mod's own), `LoadPacks` the other blocks.
   `model=`/`sound=` in a folder pack resolve to the pack's own `models\`/`sounds\` first (`PackAsset`, `AssetFile`).
 - **Guns in the loadout.** `Hooked_Awake` runs after `WeaponSystem.Awake`. It appends the mod's guns to the slot's
@@ -32,10 +38,11 @@ How to contribute, and the rules for saves, migrations and comments, are in [CON
     talk. `CritScan` notices battle changes and runs the per-battle summaries and resets.
   - `Hooked_PMLateUpdate` (`wm_frame_hooks.h`): the dispatcher for everything else that ticks: tracer colors,
     counting missions, chaining, Rare and Elite enemies, automated utility guns, All-Knowing, torpedoes and their
-    looks, utility gear, crew weapon looks, streaks and the newsreel.
+    looks, utility gear, crew weapon looks, streaks, the newsreel and the kill markings.
 - **Windows.** The mod draws its own windows with Unity's IMGUI from `OnGUI` hooks on a few game objects
   (`wm_gui_host.h`): the inventory, Mod Options, crates, the after-action report, the crew files, letters and mail.
-  Elite name tags, the crew marker and the co-op tick run from there too.
+  Elite name tags, the helm view banner, the crew marker, the co-op tick, the roster safeguard and the extra boat's
+  tick (`SafeBoatCloneTick`) run from there too.
 - **Hits and kills.** Detours on `HealthPart.hitFlash` and `CrewMember.hitFlash` see every hit; hooks on the game's
   `creditKill` methods see every kill (`wm_gun_effects.h`). Gun effects and the crew log are built on these.
 - **Saves.** Hooks on the game's save and load (`wm_per_save.h`) keep a separate inventory, crew files and kill markings per save.
@@ -48,15 +55,15 @@ In include order.
 | File | What is in it |
 |---|---|
 | `wm_il2cpp.h` | The IL2CPP C API, `FindClass`, `FindMethod`, `FieldOffset`, `ArrLen`/`ArrAt`, `ListCount`/`ListAt`, `Pin`/`Unpin`, `Invoke`, `Str` |
-| `wm_items.h` | The item model (`Item`, `Op`, `ItemFx`), the `weapons.ini` parser, text colors, the mod's turret guns (`kTurretGuns`), side-grades (`kSideGrades`) and utility gear, `LoadItems` |
+| `wm_items.h` | The item model (`Item`, `Op`, `ItemFx`), the `weapons.ini` parser, text colors, the content-pack file list and asset lookup (`PackFiles`, `PackAsset`, `AssetFile`), the mod's turret guns (`kTurretGuns`), side-grades (`kSideGrades`) and utility gear (`kUtilityGear`), `LoadItems` (the mod's guns, then the packs' `[item]` guns, `weapons.ini`, `inventory.ini`) |
 | `wm_unity.h` | Unity classes and methods resolved once (`Setup`), object cloning |
 | `wm_gun_models.h` | Custom gun models: `.obj` meshes on found guns |
 | `wm_gun_paint.h` | Paint schemes on found guns (`kPaint`) |
 | `wm_inject.h` | Building a gun's mount (`AddCloneMount`), the slot's order entries, the slot catalogue |
 | `wm_positions.h` | Stable positions (`positions.ini`), so saved positions keep pointing at the same gun |
 | `wm_drops_data.h` | The built-in drops content, read from the DLL (`kDefaultDrops`: the `[drops]` defaults, loot templates, effects (affixes), Uniques) and the old texts that recognise outdated copies of it (`kAffixLineUpdates`, `kUniqueBlockUpdates`) |
-| `wm_drops_text.h` | `drops.ini` text rules with no game calls (`MigrateDropsText`): the numbered `[drops]` migrations and `kMigrations`, old built-in lines brought up to date, migration 27's one-time removal of unchanged built-in copies (`StripDefaults`), the new-file text; tested offline by `tools\build_drops_test.bat` |
-| `wm_drops.h` | `MigrateDrops` (backup and save around `MigrateDropsText`), `LoadDrops`, rolling a drop, saving the inventory |
+| `wm_drops_text.h` | `drops.ini` text rules with no game calls (`MigrateDropsText`): the numbered `[drops]` migrations and `kMigrations`, old built-in lines brought up to date, migration 27's one-time removal of unchanged built-in copies (`StripDefaults`), the new-file text, the safe-name rule for `model=`/`sound=` (`SafeAssetName`); tested offline by `tools\build_drops_test.bat` |
+| `wm_drops.h` | `MigrateDrops` (backup and save around `MigrateDropsText`), the `[drops]` keys, the block reader shared by the built-in text, packs and `drops.ini` (`ReadDropsText`), `LoadPacks`, `LoadDrops`, rolling a drop, saving the inventory |
 | `wm_grid_pickups.h` | The inventory grid limit, adding guns to boats that already exist, the RP crate pickup watcher |
 | `wm_loadout_screen.h` | The loadout screen: seat icons, `WeaponSystem.selectIndex`, emptying worn-out guns; `FaultFilter`, `PatchVtableEntry` |
 | `wm_inventory_window.h` | Uses per gun and the inventory window |
@@ -65,6 +72,7 @@ In include order.
 | `wm_crates.h` | Crates, materials and the crate opening reel |
 | `wm_windows.h` | Mod Options (`ModOpts`), What's New and the changelog, the after-action report window, the title screen tag |
 | `wm_crew_files.h` | Crew files, the lost, letters home and mail call, and their windows |
+| `wm_boat_clone.h` | The extra player boat, a test feature that is off unless `drops.ini` has `extra_boat=<donor class>`: a runtime copy of a stock boat with a class of its own, its look, size, HP and extra turret slots (the `extra_boat*` keys, parsed in `wm_drops.h`; the mod never writes them to `drops.ini`). Saved as the donor class plus a `MOD_BOAT` key by the save hook in `wm_hull_camo.h`. Also the roster safeguard (`GrowRosterPanels`), which always runs: it grows the boat roster's reserve panel, so a save that owns more boats than the stock panel holds does not respawn a boat every frame. Ticked from `OnGuiTick` (`SafeBoatCloneTick`) |
 | `wm_gui_host.h` | The `OnGUI` hosts that draw all the windows |
 | `wm_tracers.h` | Tracer colors and rarity tracers |
 | `wm_auto_utility.h` | Automated guns in the utility slot, including mortar sky shots |
@@ -84,15 +92,16 @@ In include order.
 | `wm_kill_cam.h` | The torpedo kill cam, its hit prediction and the crew guard |
 | `wm_torpedoes.h` | Found torpedoes: launchers, tiers, torpedoes in the water |
 | `wm_utility_gear.h` | Utility gear on the water: smoke pots and life rafts |
-| `wm_torp_looks.h` | Torpedo looks and sounds (Chomper and others), tube looks, `TorpInstall` |
+| `wm_midi.h` | More of the secret gun tier. A standalone header (standard library only), also built offline by `tools/midi_test.cpp` |
+| `wm_torp_looks.h` | Torpedo looks and sounds (Chomper and others), tube looks, `TorpInstall`; the FMOD player, which also plays a gun's `sound=` file (`PlayShotSound`, called from `GfxShot` in `wm_gun_effects_shots.h`) |
 | `wm_helm_view.h` | Helm view: Insert in battle puts the camera in the helmsman's head (ticked from the camera hook in `wm_kill_cam.h`, banner from `wm_gui_host.h`) |
 | `wm_hull_camo.h`, `wm_hull_camo_data.h` | Extra hull camo schemes in the boat's camo list, masks from `models\camo_*.png`, saved as Plain plus a `MOD_CAMO` key. The data file is generated by `tools/hull_camo.py` |
 | `wm_kill_marks.h`, `wm_kill_marks_data.h` | Kill markings on the hull. Included from the end of `wm_hull_camo.h`, not from `weaponmod.cpp`. Spots generated by `tools/kill_marks.py`, tallies in `kill-marks.ini` and `saves\<hash>.kill` |
 | `wm_frame_hooks.h` | `Hooked_PMLateUpdate`, the per-frame dispatcher |
 | `wm_coop.h` | Co-op: the channel, other players' guns, Elites, called-in units, the session |
 
-Other headers. The `crew_*.h` files are included at the top of `weaponmod.cpp`, `newsreel.h` just before
-`wm_frame_hooks.h`, the rest by those:
+Other headers. The `crew_*.h` files are included at the top of `weaponmod.cpp`, `newsreel.h` after
+`wm_torp_looks.h`, the rest by those:
 
 | File | What is in it |
 |---|---|
@@ -108,7 +117,8 @@ Other headers. The `crew_*.h` files are included at the top of `weaponmod.cpp`, 
 - **A new effect (affix):** add an `[affix]` block in `kDefaultDrops` (`wm_drops_data.h`) with an `fx.set.<key>`.
   Read it where the effect happens with `ItemFx(item, "<key>")`. Most per-shot and kill effects live in
   `wm_gun_effects_shots.h` (`GfxShot`, `GfxKill`); crits are in `wm_crits_smoke.h`, the simple on-kill effects
-  (ammo, repair, RP) in `wm_gun_effects.h`.
+  (ammo, repair, RP) in `wm_gun_effects.h`. Describe a new `fx` key or stat field in `docs/CONTENT-PACKS.md` too:
+  `python tools\check_pack_doc.py` fails until it is there.
 - **A new Unique:** add a `[unique]` block in `kDefaultDrops`. It is read from the DLL; nothing to migrate.
 - **A changed default value:** see the migration rules in [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **A new Mod Options row:** add it to `ModOpts()` in `wm_windows.h`, next to rows of the same kind. The row names its
@@ -126,8 +136,13 @@ a gun reaches.
 1. **The gun.** Add an `[item]` block at the **end** of `kTurretGuns` (Tub Turret guns) or `kSideGrades` (the other
    slots) in `wm_items.h`, never in the middle. Give it `name=`, `family=` (the slot), `base=` (the stock gun it is
    built on, as `weaponmod.log` names it), `description=` and the stat edits (`set.`, `mul.`, `proj.set.`,
-   `proj.mul.`). The keys are described in the README under "Your own guns". The stock numbers to compare against
-   are in the game's `Boat Crew_Data\GameData\Definitions\Dump\Guns` files.
+   `proj.mul.`). The keys are described in the README under "Your own guns". The `name=` must be new. It must not
+   be the name of a stock gun of that slot: mounts are matched by name, so the gun would never be added, and nothing
+   checks this for the mod's own guns. It must not be another mod gun's name (a repeated name is ignored with a log
+   line), and it must not start with `#`, `;` or `[`. The stock numbers to compare against are in the game's
+   `Boat Crew_Data\GameData\Definitions\Dump\Guns` files. With the mod installed the game writes them only when
+   `Dump\Guns` has no non-empty file, so delete the `Dump` folder and start the game once to refresh them after a
+   game update.
 2. **Its model (optional).** Write or reuse a generator script in `tools/` that writes `models/<name>.obj` and
    `.mtl`, then set `model=<name>` and `model_keep=` (the stock parts to keep, such as the mount) on the item. See
    "Custom gun models" in the README. Without a model the gun looks like its `base=` gun.
@@ -138,7 +153,9 @@ a gun reaches.
 4. **Its Unique (optional).** Add a `[unique]` block in `kDefaultDrops` with `built_from=<the gun's name>` and a
    `name=` no other Unique uses (a player's `drops.ini` block of that name replaces it). Write the `line=` texts so they match the ops
    below them, and write a projectile `style` as a number, not a name.
-5. **The README.** Add a row to the table of its family in "What it does".
+5. **The docs and the options text.** Add a row to the table of its family in the README's "What it does", and the
+   name to the list of the mod's own guns (for `built_from`) under "Base guns" in `docs/CONTENT-PACKS.md`. For a
+   turret gun also add the name to the help text of the `turret_guns` row in `ModOpts()` (`wm_windows.h`).
 6. **Check.** `build.bat` builds. In game (or by the person who can run it): the gun shows in its slot on the loadout
    screen, `weaponmod.log` lists it with no `MISSING PIECES` line, and its model (if any) shows on the boat. To test a
    model, copy `models/<name>.*` into the game's `BoatCrewMod\models` folder as well.

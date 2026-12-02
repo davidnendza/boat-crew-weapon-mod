@@ -147,8 +147,8 @@ About `family`:
 - If no template fits the boat, every gun template is allowed.
 - A torpedo family makes it a found torpedo. Found torpedoes are rolled from a separate pool (`torpedo_share`).
 
-A template is dropped at load, with no log line, if it is missing `label`, `family` or `base`. `built_from` alone is
-not enough.
+A template is dropped at load if it is missing `label`, `family` or `base`. The log says
+`<file>: template 'X' is missing a required key; skipped`. `built_from` alone is not enough.
 
 About `built_from`:
 
@@ -178,7 +178,7 @@ cosmetic affix (`cosmetic_chance`).
 | `not_bases` | Same matching as `bases`. The affix never rolls when the template's `base` contains one of the words. |
 | `not_built_from` | Same matching as `bases`, on the template's `built_from`. The affix never rolls when it contains one of the words. Templates without `built_from` are not affected. |
 | `not_families` | Comma-separated family names (exact). The affix never rolls in these families. |
-| `family_weight` | Comma-separated `Family:number` pairs. Multiplies the weight in that family, for example `Utility Weapon:4`. A bad pair logs `family_weight 'p' is not Family:number`. |
+| `family_weight` | Comma-separated `Family:number` pairs. Multiplies the weight in that family, for example `Utility Weapon:4`. Has no effect on a `kind=cosmetic` affix. A bad pair logs `family_weight 'p' is not Family:number`. |
 | `min_seats` | The base gun must have at least this many gunner seats. See the note below. |
 | `excludes` | Comma-separated affix names this one never shares a gun with. Checked both ways. |
 | `fragment_from` | Exploding shells burst into fragments that are copies of this stock gun's first ammo type. Use with `proj.set.fragmentCount`. Exact stock gun name. |
@@ -195,7 +195,8 @@ The three kinds:
 (yours in port or in battle, and enemy boats in battle) and remembers the count until you quit the game. Until a boat
 with that stock gun has been loaded this session, the count is unknown and the affix does not roll.
 
-An affix is dropped at load, with no log line, if it has no name or no edit line. Any other unknown key logs
+An affix is dropped at load if it has no name or no edit line. The log says
+`<file>: 'X' is missing a required key (copy the whole block); it replaces nothing`. Any other unknown key logs
 `<file>: unknown affix key 'k'`.
 
 Two affixes that edit the same stat never roll together, even without `excludes`. See
@@ -238,8 +239,8 @@ gets a number: `X 2`, `X 3` and so on. At every start of the game, a saved Uniqu
 the current block's edits, `fragment_from` and `line`s, so you can rebalance it later (the model, sound and base gun
 stay).
 
-A Unique is dropped at load, with no log line, if it has no name, no edit line, or neither `base` nor `built_from`.
-Any other unknown key logs `<file>: unknown unique key 'k'`.
+A Unique is dropped at load if it has no name, no edit line, or neither `base` nor `built_from`. The log has the same
+`is missing a required key` line as for an affix. Any other unknown key logs `<file>: unknown unique key 'k'`.
 
 ## Models and sounds
 
@@ -333,8 +334,9 @@ The value is one of these, written exactly as shown:
 | a number | That number. |
 
 Anything else is read as a plain number: the leading digits are used, or 0 if there are none. So `0.5*$r` is read as
-`0.5`, `1 / $r` (with spaces) as `1`, and `$r*2` as 0. Words do not work either: `true` and style names like
-`Shell` are read as 0. Use `1` for true, `0` for false, and the number for a style (see `style` below).
+`0.5`, `1 / $r` (with spaces) as `1`, and `$r*2` as 0. Words do not work in an `[affix]` or `[unique]`: `true` and
+style names like `Shell` are read as 0. Use `1` for true, `0` for false, and the number for a style (see `style`
+below). In an `[item]`, a `set.` line also takes `true`, `false` and the style names (`proj.set.style=Shell`).
 
 In a `[unique]` the value of `r` is always 1, so write plain numbers there.
 
@@ -369,6 +371,7 @@ torpedo) works too. See [Finding other field names](#finding-other-field-names).
 | `reloadCooldown` | Seconds to reload one magazine. | Below 1 is faster (`1/$r`). The stats panel rounds it to whole seconds. |
 | `MagSize` | Rounds per magazine. | Whole number, rounded. Mortars have 1, so x1.5 gives 2. Pair with `MaxAmmo`. `set.MagSize=100` gives an exact size. |
 | `MaxAmmo` | Total rounds carried. | Whole number. Crew weapons carry infinite ammo; a `mul` leaves that alone. |
+| `Accuracy` | The gun's accuracy score, a whole number from 0 to 100. | `set.Accuracy=85` gives an `[item]` its own accuracy. Never `mul.` it: use `mul.Inaccuracy`. |
 | `Inaccuracy` | Not a real field: scales the spread (`100 - Accuracy`). | `mul.` only; a `set.` is skipped. 1.25 = 25% wider spread. Do not use `mul.Accuracy`: it scales the score, not the spread. No effect on mortars, howitzers and the 37 mm AT (accuracy 99-100). |
 | `engagementDistance` | Metres within which the crew pick targets. | |
 | others | `ammoPerFill`, `burstNumberOfShots`, `burstCooldown`, `price` | Used by the mod's own guns. |
@@ -393,7 +396,11 @@ torpedo) works too. See [Finding other field names](#finding-other-field-names).
 | `proximity` | 1 = air-burst fuse: the shell bursts near the gun's target. | `set.` only. Use with the two keys below and `SplashDamage=1`. |
 | `proximityMaxErrorSeconds` | Random fuse timing error. | Shipped 0.03. |
 | `proximityOffsetSeconds` | Fixed fuse shift. Negative bursts early. | Shipped 0. |
-| `style` | Shell look: 0 BasicWhite, 1 BasicYellowish, 2 BasicYellow, 3 Rocket, 4 Rocket_ASW, 5 Shell. | `set.` only, as a number. |
+| `slowStart` | 1 = the shell leaves the barrel slowly, then speeds up to its normal speed. Its path stays the same. | `set.` only. Use with the two keys below. Shipped on the 380mm RW 61. |
+| `slowStartFactor` | Share of its speed the shell starts at. | Shipped 0.2. |
+| `slowStartRecoveryTime` | Sets how long the shell takes to reach full speed. | Shipped 1.2, which gives about 2 seconds. |
+| `style` | Shell look: 0 BasicWhite, 1 BasicYellowish, 2 BasicYellow, 3 Rocket, 4 Rocket_ASW, 5 Shell. | `set.` only. A number; in an `[item]` the name works too. |
+| others | `fragileTransmitter`, `assistFactor`, `ignoreUnderwaterDamage` | Set on the Hedgerow's bombs to the Mousetrap rocket's values (1, 1 and 0), so they still hurt submarines. |
 
 #### Changing shell speed
 
@@ -432,11 +439,14 @@ Use `mul.` on torpedo stats. In co-op, a `set.` of `damage`, `damageRange`, `thr
 ### Finding other field names
 
 - The game's Dump files: `<game>\Boat Crew_Data\GameData\Definitions\Dump\{Guns,Projectiles,Torpedoes,Entities}\*.BCI`.
-  Each `key: value` line is a field name and its stock value. The files are 0 bytes for about 2 minutes after the game
-  starts.
+  Each `key: value` line is a field name and its stock value. With the mod installed, the game writes them only at a
+  launch where `Dump\Guns` is missing or holds no non-empty file. To get fresh ones (after a game update, say), delete
+  the `Dump` folder and start the game. At that launch the files are 0 bytes for about 2 minutes, and a save loaded in
+  that time may load slowly.
 - Mount and targeting fields are not in the Dump. Their names come from a tool that lists the game's code (an IL2CPP
   dumper), or from trial and error with the log.
-- `weaponmod.log` `catalogue:` lines list the base gun names per slot family.
+- With `debug=1` in `drops.ini`, `weaponmod.log` has `catalogue:` lines that list the base gun names per slot family
+  (written once per family, when a boat with that slot is first built).
 
 ## Effect (`fx`) keys
 
@@ -705,8 +715,8 @@ mul.shotCooldown=0.667
 # Found Dragon Cannons, one template per slot family: a template only drops on a boat that has its family. A found
 # one fits every slot the Dragon Cannon fits. Each takes the gun's stats, model, sound and price, with its rolled
 # effects on top.
-# weight only splits the mod guns' fixed share of drops (mod_gun_share) between them. 0.3 is what the mod's own guns
-# use, so this one drops as often as each of them.
+# weight only splits the mod guns' fixed share of drops (mod_gun_share) between them. 0.3 is what most of the mod's
+# own guns use (a few use 0.5 or 0.2), so this one drops as often as each of those.
 [template]
 label=Dragon Cannon
 family=Heavy Weapon
@@ -763,17 +773,21 @@ has a `<file>: N gun(s) of its own` line, written earlier in the log. Look for t
 | `gun sound: 'X' fired; it plays v on each shot` | The sound works. Written once per gun per game start. |
 | `<file>: unknown template key 'k'` (or `affix`, `unique`) | A key that is neither a block key nor a valid edit. It is ignored. Usually a typo, like `txt`. |
 | `unknown section ...; its lines are skipped` | A `[...]` block name the pack reader does not know. |
+| `<file>: template 'X' is missing a required key; skipped` | A pack `[template]` without `label`, `family` or `base`. It is dropped. |
+| `<file>: 'X' is missing a required key (copy the whole block); it replaces nothing` | An `[affix]` or `[unique]` without a required key. It is dropped. `X` is empty when the name is the missing key. In `drops.ini` a `[template]` logs this line too, as `label (family)`. |
+| `<file>: two blocks for 'X'; the last one counts` | The same file has two `[affix]` or two `[unique]` blocks with that name. In `drops.ini` also two `[template]` blocks with the same label and family. |
 | `roll 'v' is not lo-hi` | The `roll` value did not parse. The affix uses `1-1`. |
 | `family_weight 'p' is not Family:number` | A bad `family_weight` pair. |
 | `'X': built_from 'Y' is not one of the mod's own guns; it is a plain <base>` | A misspelled `built_from`. |
 | `edit 'f': no such field on <Class>` | A misspelled stat field. The gun is built without that edit. The line repeats every time the gun is built. |
 | `edit 'f': unsupported field type ...` | `mul.` on a true/false or other non-number field, or a field the mod cannot write. |
 
+A block missing a required key is logged (see the table), but it is still counted in the pack's line. The required
+keys: `label`, `family` and `base` on a template; `name` and an edit line on an affix; `name`, an edit line and `base`
+or `built_from` on a Unique.
+
 Things the log does **not** tell you:
 
-- A block missing a required key is dropped with no line, but it is still counted in the pack's line. If a block never
-  shows up in game, check the required keys first: `label`, `family` and `base` on a template; `name` and an edit line
-  on an affix; `name`, an edit line and `base` or `built_from` on a Unique.
 - A pack gun's `family` with a typo loads fine, but the gun never shows in any refit list.
 - A misspelled `fx.` name is accepted and does nothing.
 - A Unique with no matching `[template]` loads fine but never rolls.
