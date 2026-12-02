@@ -19,7 +19,7 @@ Not tested (co-op, a fresh save, an old save, ...):
 
 ## Save safety
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md#rules-that-protect-players-saves). Tick what applies, or write "none".
+See [CONTRIBUTING.md](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/CONTRIBUTING.md#rules-that-protect-players-saves). Tick what applies, or write "none".
 
 - [ ] New gun table entries are added at the end, nothing removed or reordered (`retired=1` instead)
 - [ ] New or changed `[drops]` keys or built-in lines come with a migration and a higher `kMigrations`
