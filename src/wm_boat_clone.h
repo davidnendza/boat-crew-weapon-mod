@@ -1113,6 +1113,13 @@ static void GrowRosterPanels() {
   if (offList == -2) offList = FieldOffset("Core", "GameManager", "playerCrafts");
   void* gm = GmInstance();
   int boats = (gm && offList >= 0) ? ListCount(*(void**)((char*)gm + offList)) : 0;
+  // the roster shows one card per owned boat (CampaignState.craftLoadouts): with the extra boat off, its copy is a
+  // second PT-109, one boat more than there are classes
+  static int offOwned = -2;
+  if (offOwned == -2) offOwned = FieldOffset("Core.Campaign", "CampaignState", "craftLoadouts");
+  void* cs = offOwned >= 0 ? CampaignCurrent() : nullptr;
+  int owned = cs ? ListCount(*(void**)((char*)cs + offOwned)) : 0;
+  if (owned > boats) boats = owned;                                   // once every owned boat fits, fill-missing has nothing to respawn
   if (boats < 2) return;
   void* a[1] = { il2cpp_type_get_object(il2cpp_class_get_type(kInv)) };
   void* arr = Invoke(findAll, nullptr, a);
@@ -1271,7 +1278,16 @@ static void BoatCloneTick() {
   static const char* what[] = { "no player boat", "the EXTRA boat", "the stock boat it was copied from", "another boat" };
   Log("extra boat: the player now sails %s%s", seen == 1 ? (g_extraClass + " (" + what[1] + ")").c_str() : what[seen], EngagementInstance() ? " (in battle)" : "");
 }
+// The safeguard runs with the extra boat off too: any save owning more boats than the stock reserve panel holds (such as
+// one that owns the extra boat, whose copy then loads as a second PT-109) would loop the same way.
+static void RosterTick() {
+  static DWORD next = 0; DWORD now = GetTickCount();
+  if (!g_cloneWanted.empty() || (LONG)(now - next) < 0) return;      // with the extra boat on, BoatCloneTick does it
+  next = now + 2000;
+  SafeGrowRosterPanels();
+}
 static void SafeBoatCloneTick() {
+  RosterTick();
   if (g_cloneFaults >= 3 || g_cloneWanted.empty()) return;
   __try { BoatCloneTick(); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++g_cloneFaults >= 3) Log("extra boat: repeated faults; off for this session"); else Log("extra boat: fault (%d)", g_cloneFaults); }
