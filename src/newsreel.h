@@ -87,7 +87,7 @@ static void NewsreelInstall() {
   if (!a.linecastHit || !a.hitCollider || !a.trIsChild) Log("newsreel: Raycast with hit %s, FindObjectFromInstanceID %s, Transform.IsChildOf %s; a gunner's own gun blocks his spots",
       a.linecastHit ? "found" : "NOT found", a.hitCollider ? "found" : "NOT found", a.trIsChild ? "found" : "NOT found");
   if (!a.linecast || !a.trUp) Log("newsreel: Physics.Linecast(mask, triggers) %s, Transform.get_up %s; deck shots stand where a crewmate stands, unchecked", a.linecast ? "found" : "NOT found", a.trUp ? "found" : "NOT found");
-  Log("newsreel: ready (the best %d planes going down, planes swooping at us, ships sinking, close ships and our crew at work are filmed %dx%d at 20 frames/s, up to %d s per battle, written to BoatCrewMod\\newsreels)", kNrMaxFalls, kNrW, kNrH, kNrMaxFrames / 20);
+  Log("newsreel: ready (the best %d planes going down, planes swooping at us, ships sinking, close ships and our crew at work are filmed %dx%d at 10 frames/s, up to %d s per battle, written to BoatCrewMod\\newsreels)", kNrMaxFalls, kNrW, kNrH, kNrMaxFrames / 10);
   { std::string d = g_folder + "\\newsreels"; if (GetFileAttributesA(d.c_str()) != INVALID_FILE_ATTRIBUTES) NrWriteTv(d); }   // the TV page lists the GIFs already there
 }
 
