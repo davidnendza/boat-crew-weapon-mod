@@ -1,0 +1,16 @@
+name: Idea or request
+description: A new gun, effect, model or change to the mod
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you would like, and which slot or boat it is for if it is a gun.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it would add to the game. For a real-world gun, a link to its history or numbers helps.
