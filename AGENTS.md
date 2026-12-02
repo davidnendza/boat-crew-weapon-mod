@@ -17,10 +17,10 @@ Read these two files before changing anything:
   keep those two free of game calls.
 - **The gun tables are append only.** Add new entries to `kTurretGuns`, `kSideGrades`, `kUtilityGear` and `kPaint`
   at the end, never in the middle, and never rename or delete one. Saves store positions, not names.
-- **A changed default needs a migration.** Built-in blocks are read from the DLL, but an old `drops.ini` copy of a
-  changed `[affix]` or `[unique]` line must still match through a `since=0` row in `kAffixLineUpdates` (or
-  `kUniqueBlockUpdates`), or it stays as the player's own block. `[drops]` changes take a numbered migration. Follow
-  the rules in CONTRIBUTING.md and never renumber an old migration.
+- **A changed default needs a migration.** Built-in blocks are read from the DLL. A changed built-in `[affix]` or
+  `[unique]` line still needs a numbered row in `kAffixLineUpdates` (or `kUniqueBlockUpdates`), so copies an older DLL
+  re-appends after a downgrade are recognised; `[drops]` changes take a numbered migration. Raise `kMigrations` for
+  either. Follow the rules in CONTRIBUTING.md and never renumber an old migration.
 - **Generated files.** `wm_hull_camo_data.h` comes from `tools/hull_camo.py` and `wm_kill_marks_data.h` from
   `tools/kill_marks.py`. The `.obj` models in `models/` come from the scripts in `tools/`. Change the script and run
   it instead of editing the output.

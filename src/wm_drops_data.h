@@ -352,14 +352,15 @@ static const char* kDefaultDrops =
   // steer away; slower, as a crawl should be
   "[unique]\nname=Sneaking Eel\nbase=Mk 14 Torpedo x1,Mk 24 Torpedo x2\nuses=8\nline=crawls along the surface like a commando behind enemy lines\nline=never spotted: no ship sees it coming, so none steer away\nline=+50% warhead damage\nline=-15% engine thrust and top speed\nflavor=Nobody saw a thing.\nfx.set.crawl=1\nmul.damage=1.5\nmul.thrust=0.85\nmul.terminalVelocity=0.85\nset.detectionByEntityChanceMultiplier=0\n";
 // Built-in affixes taken out of the random pool. A drops.ini written by an older version still has them; StripDefaults
-// removes a copy whose text is unchanged from the old default; one the player edited stays and is read as their own.
+// removes a copy whose text is unchanged from the old default, and LoadDrops switches off (weight 0) one still read;
+// one the player edited stays and is read as their own.
 // Endless: 'infinite ammo, -75% damage' reads as a bad trade.
 static const char* kRetiredAffixes[][2] = { { "Endless", "infinite ammo, but -75% damage" } };
 // Lines of built-in affixes that changed after a release. A line still exactly as an older version wrote it is replaced
 // (an empty newLine removes it); oldLine null adds newLine under name= when the affix has no line with that key yet.
 // Lines the player edited stay. A row comes before any row that changes its newLine again (tools/drops_split_test.cpp checks).
 // 2026-10-26: rockets, mortars and crew weapons joined the drops.
-struct AffixLineUpdate { const char* name; const char* oldLine; const char* newLine; int since = 0; };   // since: migration number, see MigrateDrops
+struct AffixLineUpdate { const char* name; const char* oldLine; const char* newLine; int since = 0; };   // since: migration number, see MigrateDropsText
 static const AffixLineUpdate kAffixLineUpdates[] = {
   { "Flying Fish", "line=skips across the surface like a thrown stone, never below the water", "line=skips across the surface as a flying fish, never below the water" },   // 2026-11-05: its fish look
   { "Automated", "not_families=Utility Weapon", "not_families=Rockets,Crew Weapons" },
@@ -469,11 +470,11 @@ static const AffixLineUpdate kAffixLineUpdates[] = {
   // 2026-11-27: the Blacker Bombard's bomb is slow already; slow motion on top doubled a 17 s flight (Last Ditch still homes)
   { "Homing", nullptr, "not_built_from=Blacker Bombard", 26 },
   // Unique wording from before 0.9.7 that no row covered: chain leaps fade, repairs go to the most damaged part
-  { "Hornet's Nest", "line=80% of hits leap to another ship, and on (60% damage per leap)", "line=80% chance a hit leaps to another ship, 20% less likely with each further leap (60% damage per leap)" },
-  { "Hydra", "line=75% of hits leap to another ship, and on (50% damage per leap)", "line=75% chance a hit leaps to another ship, 20% less likely with each further leap (50% damage per leap)" },
-  { "Kurogane", "line=kills repair 25% of a damaged hull part", "line=kills repair 25% of your most damaged hull part" },
-  { "Elephant Gun", "line=kills repair 25% of a damaged hull part", "line=kills repair 25% of your most damaged hull part" },
-  { "Twin Dragons", "line=kills repair 40% of a damaged hull part", "line=kills repair 40% of your most damaged hull part" },
+  { "Hornet's Nest", "line=80% of hits leap to another ship, and on (60% damage per leap)", "line=80% chance a hit leaps to another ship, 20% less likely with each further leap (60% damage per leap)", 27 },
+  { "Hydra", "line=75% of hits leap to another ship, and on (50% damage per leap)", "line=75% chance a hit leaps to another ship, 20% less likely with each further leap (50% damage per leap)", 27 },
+  { "Kurogane", "line=kills repair 25% of a damaged hull part", "line=kills repair 25% of your most damaged hull part", 27 },
+  { "Elephant Gun", "line=kills repair 25% of a damaged hull part", "line=kills repair 25% of your most damaged hull part", 27 },
+  { "Twin Dragons", "line=kills repair 40% of a damaged hull part", "line=kills repair 40% of your most damaged hull part", 27 },
 };
 
 // [unique] blocks whose built-in text changed: one still exactly as an older version wrote it is replaced whole by the

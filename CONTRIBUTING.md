@@ -27,13 +27,16 @@ Breaking one of these can make an existing save load the wrong gun or lose a loa
   The hull camo schemes (`SCHEMES` in `tools/hull_camo.py`, generated into `kCamoSchemes`) follow the same rule: add
   at the end and never rename one. A save stores the scheme by name and co-op sends its position.
 - **Changed defaults need a migration.** The built-in `[template]`, `[affix]` and `[unique]` blocks are read from the
-  DLL, so a new block needs nothing. Old `drops.ini` files still hold copies of older built-in text, and a copy is
-  only recognised as unchanged (and removed) when it matches the current block. So a changed line in a built-in
-  `[affix]` or `[unique]` needs a row in `kAffixLineUpdates`, and a whole changed `[unique]` a row in
-  `kUniqueBlockUpdates` (`wm_drops_data.h`). These content rows use `since=0` and never raise `kMigrations`. Put a row
-  before any row that changes its new line again, and never delete one. A new or changed `[drops]` key needs a
-  numbered `done < N` block in `MigrateDrops` and a higher `kMigrations` (`wm_drops.h`). Never renumber old
-  migrations.
+  DLL, so a new block needs nothing. A new or changed `[drops]` key needs a numbered `done < N` block in
+  `MigrateDropsText` and a higher `kMigrations` (`wm_drops_text.h`). A changed line in a built-in `[affix]` or
+  `[unique]` needs a row in `kAffixLineUpdates`, and a whole changed `[unique]` a row in `kUniqueBlockUpdates`
+  (`wm_drops_data.h`), with `since=N` and a higher `kMigrations` like any migration. Put a row before any row that
+  changes its new line again, and never delete one. Never renumber old migrations.
+- **How old copies leave `drops.ini`.** Files from before the split hold a copy of every built-in block. Migration 27
+  removes, once, every copy that equals the current built-in block after the update rows ran (a backup is made
+  first). From then on a copy the player pastes in stays. The only blocks removed later are ones an older DLL
+  appended under its "added by" head line after a downgrade; those are compared after every update row, whatever
+  its `since`, so text from any older version is recognised.
 - **Co-op stays compatible.** Every player must run the same version. Don't change the message format in
   `wm_coop.h` (the `BCWM|` header with the version, the channel id) without bumping `kModVersion`.
 

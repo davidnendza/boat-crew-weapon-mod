@@ -948,9 +948,12 @@ new name is added. The file explains each key. On an effect, `weight` sets how
 often it rolls, `not_families` keeps it off slot types, and `family_weight=Utility Weapon:4` makes it more likely on
 one slot type.
 
-A `drops.ini` from an older version holds a copy of every built-in block. At the first start of a newer version the mod
-backs it up to `drops.ini.bak-<version>`, removes the copies you never changed, and lists the blocks it kept as yours
-in `weaponmod.log`.
+A `drops.ini` from an older version holds a copy of every built-in block. Once, at the first start of a newer version,
+the mod backs it up to `drops.ini.bak-<version>` (or `-2`, `-3`, ... if that name is taken), removes the copies you
+never changed, and lists the blocks it kept as yours in `weaponmod.log`. Your comments stay. A built-in effect or
+Unique you had switched off by commenting out its block stays off: the mod adds a copy of it with `weight=0` under
+your comment lines. After that, a copy of a built-in block you paste in stays. If you go back to an older version, it
+adds the built-in blocks again; the next start of the newer version removes those again.
 
 ## Enemy settings (`BoatCrewMod\enemies.ini`)
 

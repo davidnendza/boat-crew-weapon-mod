@@ -53,8 +53,8 @@ In include order.
 | `wm_inject.h` | Building a gun's mount (`AddCloneMount`), the slot's order entries, the slot catalogue |
 | `wm_positions.h` | Stable positions (`positions.ini`), so saved positions keep pointing at the same gun |
 | `wm_drops_data.h` | The built-in drops content, read from the DLL (`kDefaultDrops`: the `[drops]` defaults, loot templates, effects (affixes), Uniques) and the old texts that recognise outdated copies of it (`kAffixLineUpdates`, `kUniqueBlockUpdates`) |
-| `wm_drops_text.h` | `drops.ini` text rules with no game calls: old built-in lines brought up to date, unchanged copies of built-in blocks removed (`StripDefaults`); tested offline by `tools\build_drops_test.bat` |
-| `wm_drops.h` | `MigrateDrops` (the `[drops]` migrations, backing up and slimming old `drops.ini` files), `LoadDrops`, rolling a drop, saving the inventory |
+| `wm_drops_text.h` | `drops.ini` text rules with no game calls (`MigrateDropsText`): the numbered `[drops]` migrations and `kMigrations`, old built-in lines brought up to date, migration 27's one-time removal of unchanged built-in copies (`StripDefaults`), the new-file text; tested offline by `tools\build_drops_test.bat` |
+| `wm_drops.h` | `MigrateDrops` (backup and save around `MigrateDropsText`), `LoadDrops`, rolling a drop, saving the inventory |
 | `wm_grid_pickups.h` | The inventory grid limit, adding guns to boats that already exist, the RP crate pickup watcher |
 | `wm_loadout_screen.h` | The loadout screen: seat icons, `WeaponSystem.selectIndex`, emptying worn-out guns; `FaultFilter`, `PatchVtableEntry` |
 | `wm_inventory_window.h` | Uses per gun and the inventory window |

@@ -14,336 +14,37 @@ static bool ReadWholeFile(const std::string& path, std::string& out) {
   fclose(f);
   return true;
 }
-// Brings an existing drops.ini up to date: the numbered [drops] migrations, old copies of built-in lines
-// (UpdateBuiltinCopies), then the removal of blocks that equal the built-in ones (StripDefaults), which are read from the
-// DLL. What stays is [drops] and the blocks the player changed or added. Before the first removal of a version the file
-// is copied to drops.ini.bak-<version>.
+// Brings an existing drops.ini up to date (MigrateDropsText): the numbered [drops] migrations, old copies of built-in
+// lines, and once (migration 27) the removal of blocks that equal the built-in ones, which are read from the DLL. What
+// stays is [drops] and the blocks the player changed or added. A file is backed up before any block is removed.
 static void MigrateDrops(const std::string& path) {
   std::string text;
   if (!ReadWholeFile(path, text)) return;
-  std::string nl = FirstLineCrlf(text) ? "\r\n" : "\n", fixedNames;
-  // migrated=N in [drops] records the numbered updates this file has had, so each applies once: a player who sets a
-  // value back to an old default, or deletes an added line, keeps it. Entries with since=0 match
-  // only text that is still exactly old and are safe to run every launch.
-  const int kMigrations = 26;
-  int done = DropsMigrated(text, nl);
-  UpdateBuiltinCopies(text, nl, done, fixedNames);
-  // [drops] settings whose defaults changed with the 2026-10-29 buff: a line still at the old default takes the new one,
-  // and effect_counts / drawback_chance are written above uses= so they can be found. Only inside [drops]: the Lazarus
-  // unique also has a uses=3 line.
-  static const char* kDropsLineUpdates[][2] = { { "uses=3", "uses=4" }, { "unique_chance=0.02", "unique_chance=0.04" },
-                                                { "unique_crate_chance=0.02,0.05,0.12", "unique_crate_chance=0.04,0.10,0.20" } };
-  auto dropsEnd = [&](size_t ds) { size_t e = text.find(nl + "[", ds + 7); return e == std::string::npos ? text.size() : e; };
-  size_t ds = text.find("[drops]");
-  if (ds != std::string::npos && done < 1) {
-    for (auto& u : kDropsLineUpdates) {
-      std::string ol = nl + u[0] + nl; size_t lp = text.find(ol, ds);
-      if (lp == std::string::npos || lp >= dropsEnd(ds)) continue;
-      text.replace(lp, ol.size(), nl + u[1] + nl);
-      fixedNames += std::string(u[0], strchr(u[0], '=') - u[0]) + " ";
+  std::string out = text, bak; DropsMigration m;
+  MigrateDropsText(out, true, m);
+  if (m.stripped || m.heads || !m.revived.empty()) {
+    std::string base = path + ".bak-" + kModVersion;
+    for (int k = 1; k < 100 && bak.empty(); k++) {                    // never over an older backup: the first is the fullest
+      std::string b = k == 1 ? base : base + "-" + std::to_string(k);
+      if (CopyFileA(path.c_str(), b.c_str(), TRUE)) bak = b; else if (GetLastError() != ERROR_FILE_EXISTS) break;
     }
-    size_t de = dropsEnd(ds), ec = text.find(nl + "effect_counts=", ds);
-    if (ec == std::string::npos || ec >= de) {
-      size_t at = text.find(nl + "# uses:", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "uses=", ds);
-      if (at != std::string::npos && at < de) {
-        text.insert(at + nl.size(), "# effect_counts: odds of 1, 2 and 3 effects on a found gun (Common, Uncommon, Rare)" + nl + "effect_counts=35,45,20" + nl +
-                    "# drawback_chance: odds of one drawback ON TOP of the effects; the good effects then roll in the top half of their range" + nl + "drawback_chance=0.15" + nl);
-        fixedNames += "effect_counts drawback_chance ";
-      }
+    if (bak.empty()) {
+      Log("drops.ini: could not back up (error %lu); left the built-in copies in place for now", GetLastError());
+      out = text; m = DropsMigration(); MigrateDropsText(out, false, m);
     }
   }
-  if (ds != std::string::npos && done < 3) {                           // the co-op switches, above debug=
-    size_t de = dropsEnd(ds), cg = text.find(nl + "coop_guns=", ds);
-    if (cg == std::string::npos || cg >= de) {
-      size_t at = text.find(nl + "# debug=1", ds); if (at == std::string::npos || at >= de) at = de;
-      std::string block, def = kDefaultDrops; size_t a = def.find("# Co-op ("), b = def.find("# debug=1", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block);
-      fixedNames += "coop_guns coop_elites coop_visuals coop_helpers ";
-    }
-  }
-  if (ds != std::string::npos && done < 5) {                           // worn-out guns give their tier's material
-    std::string ol = nl + "# Crates. Scrapping a gun gives Scrap Iron (Common), Brass (Uncommon) or Gunmetal (Rare); a worn-out gun gives 1 Scrap Iron." + nl;
-    size_t lp = text.find(ol, ds);
-    if (lp != std::string::npos && lp < dropsEnd(ds)) {
-      text.replace(lp, ol.size(), nl + "# Crates. Scrapping a gun gives Scrap Iron (Common), Brass (Uncommon) or Gunmetal (Rare, 2 for a Unique); a worn-out" + nl + "# gun gives the same." + nl);
-      fixedNames += "worn-out note ";
-    }
-  }
-  if (ds != std::string::npos && done < 6) {                           // loot grid 6x6 -> 8x8
-    for (auto& u : { std::make_pair("loot_cols=6", "loot_cols=8"), std::make_pair("loot_rows=6", "loot_rows=8") }) {
-      std::string ol = nl + u.first + nl; size_t lp = text.find(ol, ds);
-      if (lp == std::string::npos || lp >= dropsEnd(ds)) continue;
-      text.replace(lp, ol.size(), nl + u.second + nl);
-      fixedNames += std::string(u.first, strchr(u.first, '=') - u.first) + " ";
-    }
-  }
-  if (ds != std::string::npos && done < 8) {                           // the torpedo kill cam, above the co-op lines
-    size_t de = dropsEnd(ds), kp = text.find(nl + "killcam=", ds);
-    if (kp == std::string::npos || kp >= de) {
-      size_t at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      std::string block, def = kDefaultDrops; size_t a = def.find("# killcam:"), b = def.find("# Co-op (", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block);
-      fixedNames += "killcam killcam_cooldown killcam_slow chomp_volume crew_tracers crew_marker crew_aim_line ";
-    }
-  }
-  if (ds != std::string::npos && done < 10) {                          // the crew weapon looks, above the co-op lines
-    size_t de = dropsEnd(ds), cp = text.find(nl + "crew_tracers=", ds);
-    if (cp == std::string::npos || cp >= de) {
-      size_t at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      std::string block, def = kDefaultDrops; size_t a = def.find("# crew_tracers:"), b = def.find("# Co-op (", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block);
-      fixedNames += "crew_tracers crew_marker crew_aim_line ";
-    }
-  }
-  if (ds != std::string::npos && done < 11) {                          // fewer, better drops and the loot keys (0.9.1)
-    for (auto& u : { std::make_pair("chance=1.0", "chance=0.4"), std::make_pair("effect_counts=35,45,20", "effect_counts=20,50,30") }) {
-      std::string ol = nl + u.first + nl; size_t lp = text.find(ol, ds);   // only a line still at the old default
-      if (lp == std::string::npos || lp >= dropsEnd(ds)) continue;
-      text.replace(lp, ol.size(), nl + u.second + nl);
-      fixedNames += std::string(u.first, strchr(u.first, '=') - u.first) + " ";
-    }
-    size_t de = dropsEnd(ds), tp = text.find(nl + "torpedo_share=", ds);
-    if (tp == std::string::npos || tp >= de) {
-      size_t at = text.find(nl + "# Crates.", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# killcam:", ds);
-      if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      std::string block, def = kDefaultDrops; size_t a = def.find("# torpedo_share:"), b = def.find("# Crates.", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block);
-      fixedNames += "torpedo_share auto_scrap ";
-    }
-    de = dropsEnd(ds); size_t cv = text.find(nl + "chomp_volume=", ds);   // the crew build's default had no chomp_volume line
-    if (cv == std::string::npos || cv >= de) {
-      size_t at = text.find(nl + "# crew_tracers:", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# Co-op (", ds);
-      if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      std::string block, def = kDefaultDrops; size_t a = def.find("# chomp_volume:"), b = def.find("# crew_tracers:", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "chomp_volume "; }
-    }
-  }
-  if (ds != std::string::npos && done < 12) {                          // paint schemes, under cosmetic_chance
-    size_t de = dropsEnd(ds), pp = text.find(nl + "paint_chance=", ds);
-    if (pp == std::string::npos || pp >= de) {
-      size_t at = text.find(nl + "cosmetic_chance=", ds);
-      if (at != std::string::npos && at < de) { at = text.find(nl, at + nl.size()); if (at == std::string::npos || at > de) at = de; }
-      else { at = text.find(nl + "# effect_counts:", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds); if (at == std::string::npos || at >= de) at = de; }
-      std::string block, def = kDefaultDrops; size_t a = def.find("# paint_chance:"), b = def.find("# effect_counts:", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block);
-      fixedNames += "paint_chance ";
-    }
-  }
-  if (ds != std::string::npos && done < 14) {                          // the 0.9.2 keys: co-op torpedoes under coop_helpers=, effect_streaks, barrel_smoke
-    size_t de = dropsEnd(ds), tp = text.find(nl + "coop_torpedoes=", ds);   // migration 3 copies the whole co-op block, this key too
-    if (tp == std::string::npos || tp >= de) {
-      size_t at = text.find(nl + "coop_helpers=", ds);
-      if (at != std::string::npos && at < de) { at = text.find(nl, at + nl.size()); if (at == std::string::npos || at > de) at = de; }
-      else { at = text.find(nl + "# debug=1", ds); if (at == std::string::npos || at >= de) at = de; }
-      std::string block, def = kDefaultDrops; size_t a = def.find("# coop_torpedoes:"), b = def.find("# debug=1", a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "coop_torpedoes "; }
-    }
-    de = dropsEnd(ds); size_t sp = text.find(nl + "effect_streaks=", ds);   // heal and chain streaks, above the co-op lines (files older
-    if (sp == std::string::npos || sp >= de) {                         // than migration 9 or 10 already got them from those blocks)
-      size_t at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      const char* last = "effect_streaks=1\n";                         // the block ends with its key's line
-      std::string block, def = kDefaultDrops; size_t a = def.find("# effect_streaks:"), b = def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "effect_streaks "; }
-    }
-    de = dropsEnd(ds); size_t bp = text.find(nl + "barrel_smoke=", ds);    // smoking barrels, after effect_streaks (files older than
-    if (bp == std::string::npos || bp >= de) {                         // migration 10 already got them from that block)
-      size_t at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      const char* last = "barrel_smoke_seconds=4\n";                   // the block ends with its last key's line
-      std::string block, def = kDefaultDrops; size_t a = def.find("# barrel_smoke:"), b = def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "barrel_smoke barrel_smoke_after barrel_smoke_seconds "; }
-    }
-  }
-  if (ds != std::string::npos && done < 15) {                          // female crew (0.9.3-dev), above the co-op lines (migrations 8
-    size_t de = dropsEnd(ds), fp = text.find(nl + "female_crew=", ds);  // and 10 copy ranges that now hold it, hence the check)
-    if (fp == std::string::npos || fp >= de) {
-      size_t at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      std::string block, def = kDefaultDrops; size_t a = def.find("# female_crew:");   // the block ends with its key's line, found
-      size_t b = a == std::string::npos ? a : def.find("\nfemale_crew=", a);           // by the key, so a new default value keeps it
-      size_t e = b == std::string::npos ? b : def.find('\n', b + 1);
-      if (e != std::string::npos) block = def.substr(a, e + 1 - a);
-      else Log("female crew: the female_crew block is missing from the default drops.ini; not added");
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "female_crew "; }
-    }
-  }
-  if (ds != std::string::npos && done < 16) {                          // female crew phase 2: default 100 -> 25, only while the line is
-    size_t de = dropsEnd(ds);                                          // still the old default (a value the player set stays); the old
-    auto conv = [&](const std::string& b) { return WithNewlines(b, nl); };
-    std::string oldBlock = conv("# female_crew: percent of crew members who are women (test): their own hair, no beard or pipe and a female figure that\n"
-                                "# the clothes follow. 100 = all of them, 0 = stock figures and hair (beards and pipes\n"
-                                "# taken from women stay off in the save). Picked from the name, so saves and co-op players with the mod agree\n"
-                                "female_crew=100\n");
-    size_t op = text.find(oldBlock, ds);                               // comment is replaced too while it is untouched
-    std::string def = kDefaultDrops; size_t a = def.find("# female_crew:"), b = a == std::string::npos ? a : def.find("\nfemale_crew=", a);
-    size_t e = b == std::string::npos ? b : def.find('\n', b + 1);
-    if (op != std::string::npos && op < de && e != std::string::npos && (op == 0 || text[op - 1] == '\n')) {
-      text.replace(op, oldBlock.size(), conv(def.substr(a, e + 1 - a))); fixedNames += "female_crew(25) ";
-    } else {
-      size_t lp = text.find(nl + "female_crew=100", ds), le = lp == std::string::npos ? lp : lp + nl.size() + 15;
-      if (lp != std::string::npos && lp < de && (le == text.size() || text.compare(le, nl.size(), nl) == 0)) {
-        text.replace(lp + nl.size(), 15, "female_crew=25"); fixedNames += "female_crew(25) ";
-      }
-    }
-  }
-  if (ds != std::string::npos && done < 17) {                          // no_females, right after the female_crew line
-    size_t de = dropsEnd(ds), np = text.find(nl + "no_females=", ds);
-    if (np == std::string::npos || np >= de) {
-      size_t at = text.find(nl + "female_crew=", ds);
-      if (at != std::string::npos && at < de) { at = text.find(nl, at + nl.size()); if (at == std::string::npos || at > de) at = de; }
-      else { at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds); if (at == std::string::npos || at >= de) at = de; }
-      const char* last = "no_females=0\n";                             // the block ends with its key's line
-      std::string block, def = kDefaultDrops; size_t a = def.find("# no_females"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      else Log("female crew: the no_females block is missing from the default drops.ini; not added");
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "no_females "; }
-    }
-  }
-  if (ds != std::string::npos && done < 18) {                          // female_crew help: genders are stored;
-    size_t de = dropsEnd(ds);                                          // only the comment, only while untouched, the value stays
-    auto conv = [&](const std::string& b) { return WithNewlines(b, nl); };
-    std::string oldC = conv("# female_crew: percent of crew members who are women: their own hair, no beard or pipe and a female figure that the\n"
-                            "# clothes follow. New women get women's first names. Crew you already have keep their names; the percent picks which of\n"
-                            "# them are women. Enemy crews too. 0 = stock figures, hair and names (beards and pipes taken from women stay off in the\n"
-                            "# save). Picked from the name, so saves agree; co-op players need the mod and the same percent\n");
-    std::string def = kDefaultDrops; size_t a = def.find("# female_crew:"), b = a == std::string::npos ? a : def.find("\nfemale_crew=", a);
-    size_t op = text.find(oldC, ds);
-    if (op != std::string::npos && op < de && b != std::string::npos && (op == 0 || text[op - 1] == '\n')) {
-      text.replace(op, oldC.size(), conv(def.substr(a, b + 1 - a))); fixedNames += "female_crew(help) ";
-    }
-  }
-  if (ds != std::string::npos && done < 19) {                          // utility gear: smoke_seconds and raft_speed, above
-    size_t de = dropsEnd(ds), sp = text.find(nl + "smoke_seconds=", ds);   // crew_tracers (migration 11's chomp_volume block holds them)
-    if (sp == std::string::npos || sp >= de) {
-      size_t at = text.find(nl + "# crew_tracers:", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# Co-op (", ds);
-      if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      const char* last = "raft_speed=8\n";                             // the block ends with its last key's line
-      std::string block, def = kDefaultDrops; size_t a = def.find("# smoke_seconds:"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "smoke_seconds raft_speed "; }
-    }
-  }
-  if (ds != std::string::npos && done < 20) {                          // the talking crew: crew_talk and crew_chatter, above
-    size_t de = dropsEnd(ds), sp = text.find(nl + "crew_talk=", ds);   // effect_streaks
-    if (sp == std::string::npos || sp >= de) {
-      size_t at = text.find(nl + "# effect_streaks:", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# Co-op (", ds);
-      if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      const char* last = "crew_chatter=1\n";
-      std::string block, def = kDefaultDrops; size_t a = def.find("# crew_talk:"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "crew_talk crew_chatter "; }
-    }
-  }
-  if (ds != std::string::npos && done < 21) {                          // the newsreel switch, above the co-op block
-    size_t de = dropsEnd(ds), sp = text.find(nl + "newsreel=", ds);
-    if (sp == std::string::npos || sp >= de) {
-      size_t at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = text.find(nl + "# debug=1", ds);
-      if (at == std::string::npos || at >= de) at = de;
-      const char* last = "newsreel_keep=10\n";
-      std::string block, def = kDefaultDrops; size_t a = def.find("# newsreel:"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "newsreel newsreel_keep "; }
-    }
-  }
-  if (ds != std::string::npos && done < 22) {                          // mod_gun_share (0.9.6), under side_grades=
-    size_t de = dropsEnd(ds), sp = text.find(nl + "mod_gun_share=", ds);
-    if (sp == std::string::npos || sp >= de) {
-      size_t at = text.find(nl + "side_grades=", ds);
-      if (at != std::string::npos && at < de) { size_t le = text.find(nl, at + nl.size()); at = le == std::string::npos || le > de ? de : le; }
-      else { at = text.find(nl + "# tracer_rarity:", ds); if (at == std::string::npos || at >= de) at = de; }
-      const char* last = "mod_gun_share=0.25\n";
-      std::string block, def = kDefaultDrops; size_t a = def.find("# mod_gun_share:"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "mod_gun_share "; }
-    }
-  }
-  if (ds != std::string::npos && done < 23) {                          // crew_stories and crew_letters (0.9.8), under crew_chatter=
-    size_t de = dropsEnd(ds), sp = text.find(nl + "crew_stories=", ds);
-    if (sp == std::string::npos || sp >= de) {
-      size_t at = text.find(nl + "crew_chatter=", ds);
-      if (at != std::string::npos && at < de) { size_t le = text.find(nl, at + nl.size()); at = le == std::string::npos || le > de ? de : le; }
-      else { at = text.find(nl + "# effect_streaks:", ds); if (at == std::string::npos || at >= de) at = de; }
-      const char* last = "crew_letters=1\n";
-      std::string block, def = kDefaultDrops; size_t a = def.find("# crew_stories:"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "crew_stories crew_letters "; }
-    }
-  }
-  if (ds != std::string::npos && done < 24) {                          // balance pass: crate costs follow rarity (Uniques: UpdateBuiltinCopies)
-    std::string ol = nl + "crate_cost=5,3,2" + nl; size_t lp = text.find(ol, ds);   // only a line still at the old default
-    if (lp != std::string::npos && lp < dropsEnd(ds)) { text.replace(lp, ol.size(), nl + "crate_cost=2,3,4" + nl); fixedNames += "crate_cost "; }
-  }
-  if (ds != std::string::npos && done < 25) {                          // kill_marks (0.9.10), under newsreel_keep=
-    size_t de = dropsEnd(ds), sp = text.find(nl + "kill_marks=", ds);
-    if (sp == std::string::npos || sp >= de) {
-      size_t at = text.find(nl + "newsreel_keep=", ds);
-      if (at != std::string::npos && at < de) { size_t le = text.find(nl, at + nl.size()); at = le == std::string::npos || le > de ? de : le; }
-      else { at = text.find(nl + "# Co-op (", ds); if (at == std::string::npos || at >= de) at = de; }
-      const char* last = "kill_marks=1\n";
-      std::string block, def = kDefaultDrops; size_t a = def.find("# kill_marks:"), b = a == std::string::npos ? a : def.find(last, a);
-      if (a != std::string::npos && b != std::string::npos) block = def.substr(a, b + strlen(last) - a);
-      block = WithNewlines(block, nl);
-      if (!block.empty()) { text.insert(at + (at < text.size() ? nl.size() : 0), at < text.size() ? block : nl + block); fixedNames += "kill_marks "; }
-    }
-  }
-  if (ds != std::string::npos && done < kMigrations) {                 // record it, so these updates never run again
-    std::string line = "migrated=" + std::to_string(kMigrations);
-    size_t mp = text.find(nl + "migrated=", ds);
-    if (mp != std::string::npos && mp < dropsEnd(ds)) { size_t le = text.find(nl, mp + nl.size()); text.replace(mp + nl.size(), (le == std::string::npos ? text.size() : le) - mp - nl.size(), line); }
-    else text.insert(ds + 7 + (text.compare(ds + 7, nl.size(), nl) == 0 ? nl.size() : 0),
-                     "# migrated: which of the mod's built-in updates this file has had (set by the mod; leave it)" + nl + line + nl);
-    fixedNames += "migrated ";
-  }
-  std::string slim = text, kept, dups;
-  int stripped = StripDefaults(slim, kept, dups);
-  if (stripped) {
-    std::string bak = path + ".bak-" + kModVersion;
-    if (CopyFileA(path.c_str(), bak.c_str(), TRUE) || GetLastError() == ERROR_FILE_EXISTS) {   // the first backup of a version is the fullest
-      AddDefaultsPointer(slim, nl);
-      text = slim;
-      Log("drops.ini: backed up to %s; removed %d unchanged copies of built-in blocks (they are read from the mod, see drops.default.ini)", bak.c_str(), stripped);
-    } else { Log("drops.ini: could not back up (error %lu); left the built-in copies in place", GetLastError()); stripped = 0; }
-  }
-  if (!kept.empty() && (stripped || !fixedNames.empty())) Log("drops.ini: your own blocks: %s", kept.c_str());
-  if (!dups.empty()) Log("drops.ini: more than one block for %s; the last one counts", dups.c_str());
-  if (!stripped && fixedNames.empty()) return;
+  if (!m.notes.empty()) Log("drops.ini: %s", m.notes.c_str());
+  if (out == text) return;
   FILE* f = fopen((path + ".tmp").c_str(), "wb");
-  if (!f) return;
-  fwrite(text.data(), 1, text.size(), f);
-  FinishSave(f, path);
-  if (!fixedNames.empty()) Log("drops.ini: updated built-in lines of %s", fixedNames.c_str());
+  bool saved = f && fwrite(out.data(), 1, out.size(), f) == out.size();
+  if (f) saved = FinishSave(f, path) && saved;
+  if (!saved) { Log("drops.ini: could not save the update; the file is unchanged"); return; }
+  if (!m.fixedNames.empty()) Log("drops.ini: updated built-in lines of %s", m.fixedNames.c_str());
+  for (const std::string& n : SplitList(m.revived)) Log("drops.ini: '%s' was commented out; kept switched off with weight=0", n.c_str());
+  if (m.stripped || m.heads)
+    Log("drops.ini: backed up to %s; removed %d unchanged copies of built-in blocks (they are read from the mod, see drops.default.ini)", bak.c_str(), m.stripped);
+  if (!m.kept.empty() && (m.stripped || m.heads)) Log("drops.ini: your own blocks: %s", m.kept.c_str());
+  if (!m.dups.empty() && (m.stripped || m.heads)) Log("drops.ini: more than one block for %s; the last one counts", m.dups.c_str());
 }
 
 static std::string g_dropsFile = "drops.ini";                          // the file being read, for log lines: drops.ini or packs\<name>.ini
@@ -582,6 +283,8 @@ static void LoadPacks() {
     if (!ReadWholeFile(dir + "\\" + n, text)) { Log("%s: could not be opened", g_dropsFile.c_str()); continue; }
     size_t t0 = g_templates.size(), a0 = g_affixes.size(), u0 = g_uniques.size();
     ReadDropsText(text, true);
+    for (size_t i = t0; i < g_templates.size(); i++)
+      if (!Usable(g_templates[i])) Log("%s: template '%s' is missing a required key; skipped", g_dropsFile.c_str(), g_templates[i].label.c_str());
     int replaced = DropEarlier(g_affixes, a0) + DropEarlier(g_uniques, u0);
     Log("%s: %d templates, %d affixes, %d uniques (%d replace earlier ones)", g_dropsFile.c_str(), (int)(g_templates.size() - t0),
         (int)(g_affixes.size() - a0), (int)(g_uniques.size() - u0), replaced);
@@ -597,7 +300,7 @@ static void LoadDrops() {
   LoadPacks();
   if (!ReadWholeFile(path, text)) {
     FILE* f = fopen(path.c_str(), "w");                                 // text mode: CRLF, as the player's editor expects
-    if (f) { fputs(def.substr(0, c0).c_str(), f); fclose(f); }
+    if (f) { fputs(FreshDropsText().c_str(), f); fclose(f); }
     Log("drops.ini did not exist; wrote the settings ([drops]); the built-in guns, effects and Uniques are in drops.default.ini");
     ReadWholeFile(path, text);
   }
@@ -609,6 +312,9 @@ static void LoadDrops() {
       (int)(g_affixes.size() - a0), (int)(g_uniques.size() - u0), replaced);
   LoadUnusual();
   for (size_t i = 0; i < g_uniques.size(); ) { if (g_uniques[i].name.empty() || (g_uniques[i].base.empty() && g_uniques[i].builtFrom.empty()) || g_uniques[i].ops.empty()) g_uniques.erase(g_uniques.begin() + i); else i++; }
+  for (Affix& a : g_affixes)                                          // a copy the file kept (no backup, no write) stays off
+    for (auto& r : kRetiredAffixes)
+      if (a.name == r[0] && a.text == r[1] && a.weight > 0) { a.weight = 0; Log("drops.ini: '%s' is no longer a random effect (edit its text to keep it)", a.name.c_str()); }
   for (size_t i = 0; i < g_templates.size(); ) { if (g_templates[i].label.empty() || g_templates[i].family.empty() || g_templates[i].base.empty()) g_templates.erase(g_templates.begin() + i); else i++; }
   for (size_t i = 0; i < g_affixes.size(); ) { if (g_affixes[i].name.empty() || g_affixes[i].ops.empty()) g_affixes.erase(g_affixes.begin() + i); else i++; }
   ClampCrateSettings();
