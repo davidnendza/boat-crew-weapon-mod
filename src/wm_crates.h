@@ -123,6 +123,22 @@ static void DrawTooltip(const Item& it, Vec2 mouse) {
 }
 
 // Draws the window (Repaint only) and returns the gun under the mouse, whose tooltip goes on top of everything else.
+static const Item* g_invDrag = nullptr;                                // the gun being dragged, this repaint (InventoryWindow)
+// The dragged gun: the target outline, then the gun under the mouse, on top of everything else in the window.
+static void DrawDragged(const InvLayout& L, Vec2 mouse) {
+  const Item* drag = g_invDrag; g_invDrag = nullptr;
+  if (!drag) return;
+  bool loot; int x, y;
+  int w, h; ItemSize(*drag, &w, &h);
+  if (DropTarget(L, mouse, &loot, &x, &y)) {
+    bool ok = DropAllowed(*drag, loot, x, y);
+    float ox = loot ? L.lx : L.ix, oy = loot ? L.ly : L.iy;
+    Frame({ ox + x * L.cell, oy + y * L.cell, w * L.cell - 1, h * L.cell - 1 }, 2, ok ? Hex(0x66d17a) : Hex(0xff5a5a));
+  }
+  Rect4 r = { mouse.x - g_dragOX * L.cell - L.cell / 2, mouse.y - g_dragOY * L.cell - L.cell / 2, w * L.cell - 1, h * L.cell - 1 };
+  FillC(r, Hex(0x0c0e12, 0.85f));
+  DrawItem(*drag, r, 0.9f);
+}
 static const Item* InventoryWindow(Vec2 mouse) {
   InvLayout L = GetLayout();
   int found = 0, unplaced = 0, used = 0, lootN = 0;
@@ -192,18 +208,7 @@ static const Item* InventoryWindow(Vec2 mouse) {
     if (hot) hover = &it;
     DrawItem(it, r, isDrag ? 0.3f : 1.0f, hot);
   }
-  if (drag) {                                                          // target outline, then the gun under the mouse
-    bool loot; int x, y;
-    int w, h; ItemSize(*drag, &w, &h);
-    if (DropTarget(L, mouse, &loot, &x, &y)) {
-      bool ok = DropAllowed(*drag, loot, x, y);
-      float ox = loot ? L.lx : L.ix, oy = loot ? L.ly : L.iy;
-      Frame({ ox + x * L.cell, oy + y * L.cell, w * L.cell - 1, h * L.cell - 1 }, 2, ok ? Hex(0x66d17a) : Hex(0xff5a5a));
-    }
-    Rect4 r = { mouse.x - g_dragOX * L.cell - L.cell / 2, mouse.y - g_dragOY * L.cell - L.cell / 2, w * L.cell - 1, h * L.cell - 1 };
-    FillC(r, Hex(0x0c0e12, 0.85f));
-    DrawItem(*drag, r, 0.9f);
-  }
+  g_invDrag = drag;                                                    // drawn last by DrawDragged, over the crate strip
   // footer: a paper strip with the hints, or the latest notice (its light color tags are dropped: they are made for a
   // dark background); under it the lot stencil
   std::string foot = std::string("NUMBER = MISSIONS LEFT") + kSep + "CLICK A WEAPON SLOT TO EQUIP";
@@ -579,6 +584,7 @@ static void InventoryGuiScaled() {
   if (CrateTag(L.close, Spaced("CLOSE [I]"), type, m, !g_reelOn, 12)) { g_invOpen = false; g_scrapAllArmedAt = 0; DLog("inventory window closed (button)"); }
   ScrapAllButton(L, type, m);
   Workshop(L, type, m);
+  if (type == 7) DrawDragged(L, m);
   if (hover) DrawTooltip(*hover, mouse);
   GuiThemeEnd();                                                       // the reel keeps its old look: Unity's font, the skin's alignment
   if (g_reelOn) Reel(type, mouse);                                            // (its text boxes clip Kanit's taller lines)
