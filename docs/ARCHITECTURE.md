@@ -20,7 +20,9 @@ How to contribute, and the rules for saves, migrations and comments, are in [CON
   and load hooks come later (`TryInstallPerSave`), normally from a game thread. `LoadDrops` writes `drops.default.ini`
   (a reference copy, never read), brings `drops.ini` up to date (`MigrateDrops`), then reads the built-in blocks,
   `packs\*.ini` and `drops.ini` in that order. A later block with the same name (label and family for a template)
-  replaces an earlier one.
+  replaces an earlier one. Pack files (`PackFiles`: `packs\*.ini` and `packs\<folder>\*.ini`) are read twice:
+  `LoadItems` takes their `[item]` guns first (marked `builtIn`, like the mod's own), `LoadPacks` the other blocks.
+  `model=`/`sound=` in a folder pack resolve to the pack's own `models\`/`sounds\` first (`PackAsset`, `AssetFile`).
 - **Guns in the loadout.** `Hooked_Awake` runs after `WeaponSystem.Awake`. It appends the mod's guns to the slot's
   mounts list in a fixed order and adds matching entries to a private copy of the slot's `SelectionOrder`. A save
   stores the position of the chosen gun, which is why the gun tables are append only.

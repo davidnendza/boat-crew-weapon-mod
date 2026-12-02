@@ -19,8 +19,10 @@ struct Item {
   bool modelOwnMaterial = false;   // model_material=own keeps the .obj's materials; default 'gun' uses the stock gun's
   std::vector<std::string> modelKeep;   // model_keep=Mount,Bullets: stock parts (transform name prefixes) left visible
   bool builtIn = false;            // one of the mod's own guns (kTurretGuns, kSideGrades), not from weapons.ini
+  bool fromPack = false;           // an [item] from a content pack (also builtIn)
   std::string soundFrom;           // sound_from=<stock gun>: fires with that gun's sounds (see CopySounds)
-  std::string builtFrom;           // built_from=<mod gun>: a found gun on one of kTurretGuns or kSideGrades (see ExpandBuiltFrom)
+  std::string sound;               // sound=<file in BoatCrewMod\sounds or a pack's sounds\>: plays on each own shot (see PlayShotSound)
+  std::string builtFrom;          // built_from=<mod gun>: a found gun on one of kTurretGuns or kSideGrades (see ExpandBuiltFrom)
   int cratesPerRound = 0;          // crates_per_round=N: only every Nth ammo crate a loader brings adds a round (see Hooked_SetMunitions)
   std::string vetCrew; int vetKills = 0;   // Veteran's: the gunner it is bonded to and his kills with it (vet_crew=, vet_kills=)
   std::vector<Op> ops;
@@ -105,6 +107,7 @@ static const char* kDefaultIni =
   "#                but do not elevate, the rest turns and elevates with the aim. model_scale=1 means the .obj is in metres; model_material=gun paints it like the stock gun,\n"
   "#                model_material=own keeps the colors from its .mtl file. model_keep=Mount,Bullets leaves the stock\n"
   "#                gun's parts whose names start with those words in place (see the README)\n"
+  "#   sound=bang  a .wav (or .ogg, .mp3) in BoatCrewMod\\sounds played on each shot, on top of the gun's own sound\n"
   "#   elevation=-5,30  lowest and highest barrel angle in degrees (negative = below level); crew do not pick targets outside it\n"
   "#   crew_offset=0,0,-0.3  moves the crew's spots at the gun by x,y,z metres (the gun's right, up, forward)\n"
   "#   projectile_from=<stock gun>  fires copies of that gun's shells instead of its own; proj.* edits then act on those\n"
@@ -222,6 +225,46 @@ static std::vector<std::string> SplitList(const std::string& v) {   // "Mount, B
   }
   return out;
 }
+// ---- pack files ----
+// model= and sound= name a file in BoatCrewMod\models or BoatCrewMod\sounds. In a folder pack (packs\<name>\) the
+// pack's own models\ and sounds\ come first; a file found there is stored as a path from BoatCrewMod ("packs\<name>\
+// models\x"), so inventory.ini and co-op carry it. A shared ini must not reach anything else on disk.
+static std::string g_packDir;                                       // "packs\<name>" while a folder pack is read, else empty
+static bool SafeAssetName(const std::string& v);                     // wm_drops_text.h (game-free, so the offline test checks it)
+static bool EndsWithI(const std::string& s, const char* e) { size_t n = strlen(e); return s.size() >= n && _stricmp(s.c_str() + s.size() - n, e) == 0; }
+// The file a model= or sound= value means (sub: "models" or "sounds"); empty if the value is not a safe name.
+static std::string AssetFile(const std::string& v, const char* sub) {
+  if (!SafeAssetName(v)) return std::string();
+  bool fromRoot = _strnicmp(v.c_str(), "packs\\", 6) == 0 || _strnicmp(v.c_str(), "packs/", 6) == 0;
+  std::string f = g_folder + "\\" + (fromRoot ? std::string() : std::string(sub) + "\\") + v;
+  if (!strcmp(sub, "models")) { if (!EndsWithI(f, ".obj")) f += ".obj"; }
+  else if (!EndsWithI(f, ".wav") && !EndsWithI(f, ".ogg") && !EndsWithI(f, ".mp3") && !EndsWithI(f, ".flac")) f += ".wav";
+  return f;
+}
+static std::string PackAsset(const std::string& v, const char* sub) {
+  if (g_packDir.empty() || !SafeAssetName(v)) return v;
+  std::string rel = g_packDir + "\\" + sub + "\\" + v;
+  return GetFileAttributesA(AssetFile(rel, sub).c_str()) != INVALID_FILE_ATTRIBUTES ? rel : v;
+}
+// Every pack file in name order: packs\*.ini, and packs\<folder>\*.ini (one level; folders starting with '.' skipped).
+struct PackFile { std::string label, dir; };                          // label: packs\x.ini or packs\<folder>\x.ini; dir: packs\<folder> or empty
+static std::vector<PackFile> PackFiles() {
+  std::vector<PackFile> out; std::string root = g_folder + "\\packs"; CreateDirectoryA(root.c_str(), nullptr);
+  auto inis = [&](const std::string& rel) {
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA((g_folder + "\\" + rel + "\\*.ini").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) out.push_back({ rel + "\\" + fd.cFileName, rel == "packs" ? std::string() : rel }); while (FindNextFileA(h, &fd));
+    FindClose(h);
+  };
+  inis("packs");
+  WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA((root + "\\*").c_str(), &fd);
+  if (h != INVALID_HANDLE_VALUE) {
+    do if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.') inis(std::string("packs\\") + fd.cFileName); while (FindNextFileA(h, &fd));
+    FindClose(h);
+  }
+  std::sort(out.begin(), out.end(), [](const PackFile& a, const PackFile& b) { return _stricmp(a.label.c_str(), b.label.c_str()) < 0; });
+  return out;
+}
 static std::string JoinList(const std::vector<std::string>& v) { std::string s; for (const std::string& x : v) s += (s.empty() ? "" : ",") + x; return s; }
 
 // Read [item] blocks (and the global tracer_color line) from text into g_items. Returns how many were added.
@@ -289,7 +332,8 @@ static int ParseItemsInto(std::vector<Item>& items, const std::string& text, con
     else if (k == "crates_per_round") { int c = atoi(v.c_str()); cur->cratesPerRound = c >= 2 && c <= 100 ? c : 0; }
     else if (k == "vet_crew") cur->vetCrew = v;
     else if (k == "vet_kills") cur->vetKills = atoi(v.c_str());
-    else if (k == "model") cur->model = v;
+    else if (k == "model") cur->model = PackAsset(v, "models");
+    else if (k == "sound") cur->sound = PackAsset(v, "sounds");
     else if (k == "model_scale") { float sc = (float)atof(v.c_str()); if (sc > 0.01f && sc < 100.f) cur->modelScale = sc; }
     else if (k == "model_material") cur->modelOwnMaterial = (v == "own");
     else if (k == "model_keep") cur->modelKeep = SplitList(v);
@@ -308,6 +352,16 @@ static int ParseItemsInto(std::vector<Item>& items, const std::string& text, con
     else if (it.name[0] == '#' || it.name[0] == ';' || it.name[0] == '[') {   // positions.ini would read it as a comment or a heading
       Log("%s: item name '%s' cannot start with # ; or [; ignored", label, it.name.c_str()); items.erase(items.begin() + i);
     }
+    else if (dup && inv && std::any_of(items.begin(), items.begin() + first, [&](const Item& o) { return o.fromPack && o.name == it.name; })) {
+      // a pack gun took a found gun's name (another save's inventory, SwitchInventory): the found gun keeps its name and
+      // slot position, the pack gun (every family copy) is left out until the next start
+      std::string nm = it.name;
+      size_t had = items.size();
+      items.erase(std::remove_if(items.begin(), items.begin() + first, [&](const Item& o) { return o.fromPack && o.name == nm; }), items.begin() + first);
+      size_t gone = had - items.size(); first -= gone; i -= gone;
+      Log("%s: found gun '%s' has the name of a pack's gun; the pack gun is left out until the next start", label, nm.c_str());
+      i++;
+    }
     else if (dup && inv) {                                            // found guns are never thrown away: rename the copy
       std::string base = it.name, nn; int k = 2;
       do { nn = base + " " + std::to_string(k++); } while (std::any_of(items.begin(), items.end(), [&](const Item& o) { return o.name == nn; }));
@@ -321,13 +375,20 @@ static int ParseItemsInto(std::vector<Item>& items, const std::string& text, con
   return (int)(items.size() - first);
 }
 static int ParseItemsText(const std::string& text, const char* label, bool inv) { return ParseItemsInto(g_items, text, label, inv); }
+// The whole file as bytes; false if it cannot be opened.
+static bool ReadWholeFile(const std::string& path, std::string& out) {
+  FILE* f = fopen(path.c_str(), "rb");
+  if (!f) return false;
+  out.clear(); char buf[4096]; size_t n;
+  while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
+  fclose(f);
+  if (out.size() >= 3 && (unsigned char)out[0] == 0xEF && (unsigned char)out[1] == 0xBB && (unsigned char)out[2] == 0xBF) out.erase(0, 3);   // Notepad's "UTF-8 with BOM"
+  return true;
+}
 // The same from a file. Returns -1 if the file is missing.
 static int ParseItemsFile(const char* path, const char* label, bool inv) {
-  FILE* f = fopen(path, "rb");
-  if (!f) return -1;
-  std::string text; char buf[4096]; size_t n;
-  while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
-  fclose(f);
+  std::string text;
+  if (!ReadWholeFile(path, text)) return -1;
   return ParseItemsText(text, label, inv);
 }
 
@@ -697,6 +758,50 @@ static void LoadItems(const char* folder) {
   int ug = ParseItemsText(kUtilityGear, "utility gear", false);
   for (size_t i = g_items.size() - s - sg - ug; i < g_items.size(); i++) g_items[i].builtIn = true;
   SplitFamilies(g_items.size() - sg - ug);
+  // [item] blocks in content packs: guns of the mod's own like the ones above, read before weapons.ini (so a gun there
+  // with the same name is the one ignored) and before inventory.ini (found guns may be built on them). The other sections
+  // are LoadPacks' (wm_drops.h).
+  // Names a pack gun may not take: the player's found guns (inventory.ini, read next; a clash would rename the player's
+  // gun and hand its slot position to the pack gun) and stock guns the mod's own guns are based on (matched by name, a
+  // pack gun would take that stock gun's place). Stock guns no mod gun uses cannot be known yet; the docs warn.
+  std::set<std::string> taken;
+  {
+    std::string inv;
+    if (ReadWholeFile(std::string(folder) + "\\inventory.ini", inv))
+      for (size_t ls = 0; ls < inv.size(); ) {
+        size_t le = inv.find('\n', ls); if (le == std::string::npos) le = inv.size();
+        std::string l = Trim(inv.substr(ls, le - ls)); ls = le + 1;
+        if (l.compare(0, 5, "name=") == 0) taken.insert(Trim(l.substr(5)));
+      }
+  }
+  int pk = 0;
+  for (const PackFile& p : PackFiles()) {
+    std::string text, items; bool in = false;
+    if (!ReadWholeFile(g_folder + "\\" + p.label, text)) continue;
+    for (size_t ls = 0; ls < text.size(); ) {
+      size_t le = text.find('\n', ls); if (le == std::string::npos) le = text.size();
+      std::string l = Trim(text.substr(ls, le - ls)); ls = le + 1;
+      if (!l.empty() && l[0] == '[') in = l == "[item]";
+      if (!in) continue;
+      if (Trim(l.substr(0, l.find('='))) == "tracer_color") { Log("%s: tracer_color is ignored in a pack; set it in weapons.ini", p.label.c_str()); continue; }
+      items += l + "\n";
+    }
+    if (items.empty()) continue;
+    size_t from = g_items.size();
+    g_packDir = p.dir;
+    int n = ParseItemsText(items, p.label.c_str(), false);
+    g_packDir.clear();
+    for (size_t i = from; i < g_items.size(); ) {
+      const std::string& nm = g_items[i].name;
+      bool stock = std::any_of(g_items.begin(), g_items.end(), [&](const Item& o) { for (const std::string& b : SplitList(o.base)) if (b == nm) return true; return false; });
+      if (!taken.count(nm) && !stock) { g_items[i].builtIn = g_items[i].fromPack = true; i++; continue; }
+      Log("%s: item '%s' has the name of %s; ignored", p.label.c_str(), nm.c_str(), stock ? "a stock gun" : "one of your found guns");
+      g_items.erase(g_items.begin() + i); n--;
+    }
+    SplitFamilies(from);
+    Log("%s: %d gun(s) of its own", p.label.c_str(), n);
+    pk += n;
+  }
   char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\weapons.ini", folder);
   FILE* f = fopen(path, "r");
   if (!f) {
@@ -707,7 +812,7 @@ static void LoadItems(const char* folder) {
   int a = ParseItemsFile(path, "weapons.ini", false);
   snprintf(path, sizeof path, "%s\\inventory.ini", folder);
   int b = ParseItemsFile(path, "inventory.ini", true);                     // guns found in play, written by the mod; missing is fine
-  Log("items: %d turret guns and %d side-grades of the mod's own, %d from weapons.ini, %d from inventory.ini", s, sg, a < 0 ? 0 : a, b < 0 ? 0 : b);
+  Log("items: %d turret guns and %d side-grades of the mod's own, %d from packs, %d from weapons.ini, %d from inventory.ini", s, sg, pk, a < 0 ? 0 : a, b < 0 ? 0 : b);
   for (size_t i = 0; i < g_items.size(); i++)
     DLog("  item %d: '%s' family '%s' base '%s'%s, %d edits", (int)i, g_items[i].name.c_str(), g_items[i].family.c_str(), g_items[i].base.c_str(), g_items[i].retired ? " (retired)" : "", (int)g_items[i].ops.size());
 }

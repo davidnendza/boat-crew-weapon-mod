@@ -6,11 +6,19 @@ The basics (where packs go, load order, what happens when you remove one) are in
 
 ## What a pack is
 
-A pack is an `.ini` file in `BoatCrewMod\packs`. Packs are read in file name order, after the mod's built-in blocks and
-before your own `drops.ini`. A pack holds blocks.
-A block starts with a line like `[affix]` and runs until the next such line (the log calls a block a section). There
-are three kinds:
+A pack is either:
 
+- one `.ini` file in `BoatCrewMod\packs`, or
+- a folder in `BoatCrewMod\packs` holding one or more `.ini` files, plus its own `models` and `sounds` folders (see
+  [Models and sounds](#models-and-sounds)). Only the folder's top level is read; sub-folders other than `models` and
+  `sounds` are ignored, and so is any folder whose name starts with `.`.
+
+Every `.ini` file is read in name order (`packs\a.ini`, then `packs\big-guns\guns.ini`, then `packs\c.ini`), after the
+mod's built-in blocks and before your own `drops.ini`. A pack holds blocks.
+A block starts with a line like `[affix]` and runs until the next such line (the log calls a block a section). There
+are four kinds:
+
+- `[item]`: a new gun of the pack's own, which players can fit in the refit screen like the mod's own guns.
 - `[template]`: a gun or torpedo a random drop can be built from.
 - `[affix]`: one random effect a found gun or torpedo can roll.
 - `[unique]`: a named gun with fixed effects, a gold name and gold paint.
@@ -27,6 +35,11 @@ A few words used on this page:
 
 Rules for names that already exist:
 
+- An `[item]` with the same `name` as a gun the mod ships, a gun an earlier pack added, or one of the player's found
+  guns is ignored (the log says so). Packs add guns; they cannot change the mod's own or the player's.
+- Never name an `[item]` after a stock game gun, such as `40 mm Bofors`. The mod refuses the stock names its own guns
+  are built on, but it cannot know every stock name when it loads, and a gun named like a stock gun takes that stock
+  gun's place.
 - A `[template]` in a pack is always added, even with the same `label` and `family` as a built-in one.
 - An `[affix]` or `[unique]` with the same `name` as an earlier one replaces it.
 - A player's `drops.ini` is read last. A block there replaces the built-in and pack blocks with the same `name`
@@ -66,7 +79,57 @@ To test a new affix, give it a high `weight` in your pack. To test a Unique, rai
 open) or `unique_chance` (drops in battle) in your own `drops.ini`. Then open a few crates. Check
 [weaponmod.log](#checking-your-pack) for typos.
 
-## The three block types
+## The block types
+
+### `[item]`
+
+A gun of the pack's own. It is built the same way as the mod's own guns (Long Tom, Flak 30 and the rest): a copy of a
+stock gun with edit lines, and optionally its own model and sound. Players fit it in the refit screen, in every slot
+family it names, for its price. Templates and Uniques can build found guns on it with `built_from`.
+
+| Key | Required | What it does |
+| --- | --- | --- |
+| `name` | yes | What the refit list shows. Keep it short. Must be new and must not be a stock gun's name: see the name rules above. Cannot start with `#`, `;` or `[`. |
+| `family` | yes | One slot family, or several, comma-separated (`Heavy Weapon,Heavy+ Weapon`). The gun appears in each. See [Families](#families). |
+| `base` | yes | The stock gun it is a copy of (see [Base guns](#base-guns)). Stats, model, sound and price start from it. With several families, `base` may list one gun per family, in the same order. |
+| `description` | no | The text on the stat card. |
+| `price` | no | RP price. Leave it out to keep the base gun's price, or use `mul.price=1.3` to scale it. |
+| `model`, `model_scale`, `model_material`, `model_keep` | no | Its own look. See [Models and sounds](#models-and-sounds). |
+| `sound` | no | A sound file played on each shot. See [Models and sounds](#models-and-sounds). |
+| `sound_from` | no | Fires with another stock gun's sounds. |
+| `scale` | no | Size of the mounted gun (1 = stock). |
+| `elevation` | no | `-5,30`: lowest and highest barrel angle in degrees (negative = below level). Crew do not pick targets outside it. |
+| `crew_offset` | no | `0,0,-0.3`: moves the crew's spots at the gun by x,y,z metres (the gun's right, up, forward). Each within 3. |
+| `pivot_offset` | no | `0,0.2,0`: moves the part that elevates (with the barrels and the model's turning parts) by x,y,z metres. Each within 3. Useful when a model sits off centre. |
+| `projectile_from` | no | Fires copies of that stock gun's shells instead of its own. `proj.` edits then act on those. |
+| `fragment_from` | no | Same as on an affix. |
+| `crates_per_round` | no | 2 to 100: only every Nth ammo crate a loader brings adds rounds. |
+| Edit lines | no | Any [stat key](#stat-keys) or [effect key](#effect-fx-keys), for example `mul.roundsPerMinute=1.5`. These are the gun's own numbers; there is no `roll` or `$r` here. |
+
+How a pack gun behaves:
+
+- It counts as one of the mod's own guns. In the `Tub Turret` family it is a turret gun and `turret_guns=0` in
+  `drops.ini` hides it; in any other family it is a side-grade and `side_grades=0` hides it.
+- It never drops by itself. To make found guns on it, add a `[template]` with `built_from=<its name>` (and the same
+  `base`). A found gun built on it takes its stats, model, sound and price, with the rolled effects on top.
+- Saves remember a gun by its slot position, and the mod keeps that position by name in `positions.ini`. So a pack gun
+  keeps its place when other packs are added or removed.
+- When you update the pack, the gun's new stats, model and sound reach every boat that has it fitted, and every found
+  gun built on it, at the next game start. **Never rename a gun once people use it:** to the mod a new name is a
+  different gun, so the old one counts as removed (below). Removing a `family` from it does the same in that family.
+- If the pack is removed, the gun is gone from the refit list. A boat that had it fitted shows a stock gun in that slot
+  until you pick another one. Found guns built on it lose its stats, model and sound: they become their `base` gun
+  with their own rolled effects (the log says so once per missing gun).
+- In co-op, your game sends the other player how each of your guns is built, so a pack gun fires with the same stats
+  on their side. They see its model only if they have the same pack, in a folder with the same name; otherwise they
+  see the base gun's look. They never hear its `sound=` file (see [Models and sounds](#models-and-sounds)).
+- `tracer_color` is a `weapons.ini` setting and is ignored in a pack (the log says so).
+
+A gun block is read the same way in `weapons.ini`, so a gun you are working on can live there first. There it is a
+plain `weapons.ini` gun: `built_from` cannot use it, `turret_guns=0` and `side_grades=0` do not hide it, and `model=`
+and `sound=` are looked up only in the shared `BoatCrewMod\models` and `BoatCrewMod\sounds`. Move it into the pack to
+test those. A gun in a pack is read before `weapons.ini`, so a `weapons.ini` gun with the same name is the one
+ignored.
 
 ### `[template]`
 
@@ -163,11 +226,12 @@ fixed.
 | `weight` | Relative chance among the Uniques that fit the boat. Default 1. 0 or less never rolls. |
 | `uses` | Missions it lasts, when `[drops] uses` is above 0. 0 or absent = `[drops] uses` + 3. Shipped Uniques use 8. |
 | `fragment_from` | Same as on an affix. |
-| `model` | An `.obj` file in `BoatCrewMod\models` that replaces the gun's look (file name only). |
+| `model` | An `.obj` file that replaces the gun's look (file name only). See [Models and sounds](#models-and-sounds). |
 | `model_scale` | Size of the model. 1 = the `.obj` units are metres. Only 0.01 to 100 is accepted. |
 | `model_material` | `own` keeps the `.obj`'s materials. Anything else uses the stock gun's materials. |
 | `model_keep` | Comma-separated name prefixes of stock gun parts that stay visible under the model. |
 | `sound_from` | The gun fires with this stock gun's sounds. If the name is not found, it keeps its base gun's sounds. |
+| `sound` | A sound file played on each shot. See [Models and sounds](#models-and-sounds). |
 
 **About `name`:** if you already have a gun with that name, or once had one that was scrapped or wore out, the new one
 gets a number: `X 2`, `X 3` and so on. At every start of the game, a saved Unique named `X` or `X 2` (any number) takes
@@ -176,6 +240,49 @@ stay).
 
 A Unique is dropped at load, with no log line, if it has no name, no edit line, or neither `base` nor `built_from`.
 Any other unknown key logs `<file>: unknown unique key 'k'`.
+
+## Models and sounds
+
+`[item]` and `[unique]` blocks can give a gun its own look (`model=`) and an extra sound on each shot (`sound=`). Both
+take a file name only, without a folder: `model=dragon_cannon` or `sound=dragon_roar`.
+
+A folder pack keeps its files with it:
+
+```
+BoatCrewMod\packs\dragon-guns\
+  guns.ini
+  models\dragon_cannon.obj
+  models\dragon_cannon.mtl
+  sounds\dragon_roar.wav
+```
+
+Where the mod looks for the file:
+
+1. In a folder pack, the pack's own `models` (or `sounds`) folder first.
+2. Then the shared `BoatCrewMod\models` (or `BoatCrewMod\sounds`) folder. A single-file pack only has this one.
+
+Names with `..`, `:` or a leading `\` or `/` are refused, so nothing outside `BoatCrewMod` can be reached. A name
+that starts with `packs\` is read from `BoatCrewMod` itself, so `packs\other\models\x` uses another pack's file. Two
+folder packs can use the same file name without clashing. Keep folder and file names to plain English letters, digits,
+`-` and `_`: the model and sound loaders may not find a name with accented or other letters.
+
+**Models.** The `.obj` format and its rules (which parts recoil, turn or stay on the base, `model_material`,
+`model_keep`, the game's own materials) are in the README:
+[Custom gun models](../README.md#custom-gun-models-experimental). `.obj` is added to the name when it is missing.
+
+**Sounds.**
+
+- `.wav`, `.ogg`, `.mp3` and `.flac` files work. `.wav` is added to the name when it has none of these.
+- The sound plays on top of the gun's normal firing sound, which stays. To change that one too, add `sound_from`.
+- It plays once per shell, at most every 0.05 s per gun, so the barrels of a twin mount firing together give one
+  sound. Copies still overlap when the file is longer than the time between shots, so keep the sound short for fast
+  guns. Fragments of a bursting shell do not play it.
+- It follows the game's effects and master volume sliders. Make the file as loud as it should sound; there is no
+  volume key.
+- It is heard at the gun, louder up close. Only your own guns play it: in co-op you do not hear another player's
+  `sound=` file, only the gun's normal sound.
+- It plays at a lower priority than the game's own sounds, so in a very loud battle it is the first to drop out.
+- A Unique or found gun built on a pack gun (`built_from`) plays the pack gun's sound when it has none of its own.
 
 ## How an effect line is built
 
@@ -474,6 +581,8 @@ The mod's own guns, for `built_from` (as used in the shipped templates):
 `380mm RW 61`, `16-M-8 Katyusha`, `M-13 Katyusha`, `4.5-inch Beach Barrage Rocket`, `20 cm Naval Rocket`, `Hedgerow`,
 `M2 Stinger`, `M1 Garand`, `Bren Mk I`, `PIAT`, `Type 89 Knee Mortar`.
 
+A pack's own `[item]` guns can be used in `built_from` too, by their `name`.
+
 Torpedo side-grades: `21-inch Mk VIII`, `Mk 14 Magnetic`, `45 cm Whitehead`, `45 cm Whitehead x2`, `Type 93 Long Lance`.
 
 weaponmod.log prints each of the mod's guns with its final numbers in a `turret gun / side-grade` line.
@@ -559,11 +668,20 @@ fx.set.killAmmo=0.5
 
 ## Checking your pack
 
-`BoatCrewMod\weaponmod.log` has one line per pack, with how many templates, affixes and Uniques it holds and how many
-replace earlier ones, plus a `replaces the earlier 'X'` line for each replacement. Look for these lines:
+`BoatCrewMod\weaponmod.log` has one line per pack file, with how many templates, affixes and Uniques it holds and how
+many replace earlier ones, plus a `replaces the earlier 'X'` line for each replacement. A file with `[item]` blocks also
+has a `<file>: N gun(s) of its own` line, written earlier in the log. Look for these lines:
 
 | Log line | Means |
 | --- | --- |
+| `<file>: item 'X' repeats an earlier name; ignored` | An `[item]` named like a gun the mod ships or an earlier pack added. Rename it. |
+| `<file>: an [item] is missing name, family or base; ignored` | A gun block without one of its three required keys. |
+| `<file>: unknown key 'k'` | A key in an `[item]` that is neither a gun key nor a valid edit. |
+| `<file>: item 'X' has the name of a stock gun; ignored` (or `of one of your found guns`) | Rename the gun. |
+| `item 'X': base gun 'Y' not found in family 'Z'; a hidden placeholder keeps its position` | That slot family does not offer the `base` gun, or `base` lists a different number of guns than `family`. The gun does not show in that family. Written when a boat with that slot is built. |
+| `gun model: <path> not found; 'X' keeps its look` | The `.obj` is in neither the pack's `models` folder nor the shared one. |
+| `gun sound: 'v' could not be loaded from <path> (FMOD result n)` | The sound file is missing or not a format the game can read. The gun keeps only its normal sound. Written on its first shot. |
+| `gun sound: 'X' fired; it plays v on each shot` | The sound works. Written once per gun per game start. |
 | `<file>: unknown template key 'k'` (or `affix`, `unique`) | A key that is neither a block key nor a valid edit. It is ignored. Usually a typo, like `txt`. |
 | `unknown section ...; its lines are skipped` | A `[...]` block name the pack reader does not know. |
 | `roll 'v' is not lo-hi` | The `roll` value did not parse. The affix uses `1-1`. |
@@ -577,6 +695,7 @@ Things the log does **not** tell you:
 - A block missing a required key is dropped with no line, but it is still counted in the pack's line. If a block never
   shows up in game, check the required keys first: `label`, `family` and `base` on a template; `name` and an edit line
   on an affix; `name`, an edit line and `base` or `built_from` on a Unique.
+- A pack gun's `family` with a typo loads fine, but the gun never shows in any refit list.
 - A misspelled `fx.` name is accepted and does nothing.
 - A Unique with no matching `[template]` loads fine but never rolls.
 - An affix with `min_seats` never rolls until a boat carrying that base gun has been loaded this session.

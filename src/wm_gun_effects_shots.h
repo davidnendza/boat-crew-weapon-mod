@@ -3,6 +3,8 @@
 // little lift. Only your own shots reach GfxShot, so another player's gun never moves your boat. Projectile is a plain
 // managed class (no transform), so the direction is its velocity field; get_Body is looked up on the boat's own class.
 static void PlayBoom(V3 p);                                           // wm_torp_looks.h: boom.wav through FMOD
+static void PlayShotSound(const std::string& v, const std::string& gun, V3 p);   // wm_torp_looks.h: a gun's sound= file
+static std::unordered_map<void*, DWORD> g_gfxSoundAt;                 // mount -> when its sound= last started (this battle)
 static void GfxKick(void* pj, void* mount, const GunFx& gx) {
   static void *mBody = nullptr, *mAddForce = nullptr, *mVel = nullptr, *bodyClass = nullptr; static int offVel = -2;
   if (offVel == -2) {
@@ -43,13 +45,17 @@ static void GfxShot(void* pj, void* mount, bool leap) {
   const GunFx& gx = GfxOf(mount);
   if (!gx.item) return;
   bool frag = false;                                                   // a fragment of one of this gun's shells
-  if ((gx.salvo > 0 || gx.saveAmmo > 0 || gx.kick > 0) && g_oPjType >= 0 && g_oPtFrag >= 0) {   // kick: one shove per shell, not per fragment
+  if ((gx.salvo > 0 || gx.saveAmmo > 0 || gx.kick > 0 || !gx.sound.empty()) && g_oPjType >= 0 && g_oPtFrag >= 0) {   // kick and sound: once per shell, not per fragment
     void* pt = *(void**)((char*)pj + g_oPjType);
     std::set<void*>& ft = g_gfxFragTypes[mount];
     if (pt && ft.count(pt)) frag = true;
     else if (pt) { void* fr = *(void**)((char*)pt + g_oPtFrag); if (fr && fr != pt) ft.insert(fr); }
   }
   if (gx.kick > 0 && !frag) GfxKick(pj, mount, gx);
+  if (!gx.sound.empty() && !frag) {                                    // a multi-barrel volley is one sound, not one per barrel
+    DWORD now = GetTickCount(); DWORD& at = g_gfxSoundAt[mount];
+    if (!at || now - at >= 50) { at = now; PlayShotSound(gx.sound, gx.name, PosOf(mount)); }
+  }
   if (gx.salvo > 0) {
     auto s = g_salvo.find(mount);
     if (s == g_salvo.end()) {
@@ -331,7 +337,7 @@ static void GfxBattleChange(bool had) {
       snprintf(b, sizeof b, "'%s' hit %d times (+%.0f damage taken)", n.c_str(), s.brittleHits, s.brittleDmg); return std::string(b); });
     if (g_vetDirty) { g_vetDirty = false; SaveInventory(); }
   }
-  g_gfxCache.clear(); g_gfxStats.clear(); g_marks.clear(); g_salvo.clear(); g_salvoShots.clear(); g_gfxFragTypes.clear(); g_brittle.clear(); g_brittleAt = 0;
+  g_gfxCache.clear(); g_gfxSoundAt.clear(); g_gfxStats.clear(); g_marks.clear(); g_salvo.clear(); g_salvoShots.clear(); g_gfxFragTypes.clear(); g_brittle.clear(); g_brittleAt = 0;
   g_spills.clear(); g_spilled.clear(); g_gfxKillSeen.clear(); g_vetDeadSeen.clear(); g_vetSeenCh.clear(); g_hitLastMount = g_hitLastCe = nullptr;
   g_steadyStacks = g_steadyPer = g_steadyPeak = 0; g_steadyCap = g_steadyBraced = g_steadyHits = 0;
   memset(g_gfxLines, 0, sizeof g_gfxLines);

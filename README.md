@@ -977,9 +977,11 @@ Two traits that resize the same direction never go on one ship.
 
 ## Content packs (`BoatCrewMod\packs`)
 
-A content pack is an `.ini` file in `BoatCrewMod\packs` that adds guns, effects and Uniques without touching your
-`drops.ini`. Use the same `[template]`, `[affix]` and `[unique]` blocks (sections) as `drops.ini`. Packs are read after
-the built-in guns and effects and before your `drops.ini`, in file name order.
+A content pack is an `.ini` file in `BoatCrewMod\packs`, or a folder there with `.ini` files and its own `models` and
+`sounds` folders. It adds guns, effects and Uniques without touching your `drops.ini`. Use the same `[template]`,
+`[affix]` and `[unique]` blocks (sections) as `drops.ini`, plus `[item]` blocks for new guns of the pack's own, with
+their own models and an extra sound on each shot (`sound=`). Packs are read after the built-in guns and effects and
+before your `drops.ini`, in file name order.
 Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](docs/CONTENT-PACKS.md).
 
 - An `[affix]` or `[unique]` with the same `name` as an existing one replaces it, so a pack can rebalance a built-in
@@ -989,8 +991,12 @@ Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md]
   the pack's, so an effect or Unique you switched off there with `weight=0` stays off. A pack's `[template]` is always
   added.
 - `[drops]` settings in a pack are ignored; they belong in your own `drops.ini`.
-- Removing a pack is safe. Guns you already found keep their stats. A found Unique the pack added keeps its stats; one
-  the pack replaced goes back to the built-in version.
+- Removing a pack is safe. Guns you already found keep their stats, except guns built on a gun the pack added: they
+  fall back to their base gun and keep their rolled effects. A found Unique the pack added keeps its stats; one the
+  pack replaced goes back to the built-in version. A gun the pack added leaves the refit list; a boat that had it
+  fitted shows a stock gun in that slot until you pick another.
+- In co-op, both players need the same packs to see each other's pack gun models. A gun's `sound=` is heard only by
+  the player who fires it.
 - `BoatCrewMod\weaponmod.log` lists every pack it read, what each added or replaced, and any key or section it did not
   know.
 

@@ -224,12 +224,9 @@ static void ApplyModel(void* mount, const Item& it) {
     DLog("gun model: parts of '%s' (%d barrels):", it.base.c_str(), (int)barrelTs.size());
     LogModelTree(mt, 0, marks);
   }
-  // model= names a file in BoatCrewMod\models (sub-folders allowed); a shared ini must not reach anything else on disk
-  if (it.model.find("..") != std::string::npos || it.model.find(':') != std::string::npos || it.model[0] == '\\' || it.model[0] == '/') {
-    Log("gun model: '%s' is not a file name inside BoatCrewMod\\models; '%s' keeps its look", it.model.c_str(), it.name.c_str()); return;
-  }
-  std::string path = g_folder + "\\models\\" + it.model;
-  if (path.size() < 4 || _stricmp(path.c_str() + path.size() - 4, ".obj") != 0) path += ".obj";
+  // model= names a file in BoatCrewMod\models (sub-folders allowed) or a folder pack's models\ (AssetFile)
+  std::string path = AssetFile(it.model, "models");
+  if (path.empty()) { Log("gun model: '%s' is not a file name inside BoatCrewMod\\models; '%s' keeps its look", it.model.c_str(), it.name.c_str()); return; }
   if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) { Log("gun model: %s not found; '%s' keeps its look", path.c_str(), it.name.c_str()); return; }
   void* root = LoadModelCopy(path, it.name);
   if (!root) return;
