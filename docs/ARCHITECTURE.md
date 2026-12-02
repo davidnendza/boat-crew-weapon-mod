@@ -154,8 +154,8 @@ a gun reaches.
    `name=` no other Unique uses (a player's `drops.ini` block of that name replaces it). Write the `line=` texts so they match the ops
    below them, and write a projectile `style` as a number, not a name.
 5. **The docs and the options text.** Add a row to the table of its family in the README's "What it does", and the
-   name to the list of the mod's own guns (for `built_from`) under "Base guns" in `docs/CONTENT-PACKS.md`. For a turret gun
-   also add the name to the help text of the `turret_guns` row in `ModOpts()` (`wm_windows.h`).
+   name to the list of the mod's own guns (for `built_from`) under "Base guns" in `docs/CONTENT-PACKS.md`. For a
+   turret gun also add the name to the help text of the `turret_guns` row in `ModOpts()` (`wm_windows.h`).
 6. **Check.** `build.bat` builds. In game (or by the person who can run it): the gun shows in its slot on the loadout
    screen, `weaponmod.log` lists it with no `MISSING PIECES` line, and its model (if any) shows on the boat. To test a
    model, copy `models/<name>.*` into the game's `BoatCrewMod\models` folder as well.
