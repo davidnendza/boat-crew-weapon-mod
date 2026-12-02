@@ -117,9 +117,10 @@ int main(int argc, char** argv) {
     Run r = Report("drops.ini", live);
     CHECK(r.kept.empty(), "drops.ini: nothing kept");
     for (const std::string& nl : { std::string("\n"), std::string("\r\n") }) {
-      std::string in = WithNewlines(ToLf(live), nl), out = Migrate(in).out;
+      std::string in = WithNewlines(ToLf(live), nl), out = Migrate(in).out, which = std::string("drops.ini (") + (nl.size() == 1 ? "LF" : "CRLF") + "): ";
+      if (in.find(nl + mig + nl) != std::string::npos) { CHECK(out == in, which + "already split, so unchanged"); continue; }
       std::string back = Replace(Replace(out, pointer + nl, ""), nl + mig + nl, nl + "migrated=26" + nl);
-      CHECK(back == Prefix(in), std::string("drops.ini (") + (nl.size() == 1 ? "LF" : "CRLF") + "): [drops] unchanged except the pointer line and migrated=");
+      CHECK(back == Prefix(in), which + "[drops] unchanged except the pointer line and migrated=");
     }
     CHECK(r.out.find(pointer) != std::string::npos, "drops.ini: pointer line added");
   }
@@ -141,6 +142,12 @@ int main(int argc, char** argv) {
     // its Ferryman is the text from before the shell-speed fix (MuzzleVelocity), which the rows bring up to date
     if (!strcmp(f, "drops.ini.bak-shellspeed")) CHECK(r.kept.find("The Ferryman") == std::string::npos, "shellspeed: the old built-in Ferryman is removed");
   }
+
+  printf("-- pack file names (SafeAssetName)\n");
+  for (const char* bad : { "", "..\\x", "a/../b", "C:x", "x:stream", "\\x", "/x", "\\\\server\\share\\x" })
+    CHECK(!SafeAssetName(bad), std::string("refused: '") + bad + "'");
+  for (const char* ok : { "x", "sub/x", "sub\\x.obj", "packs\\big-guns\\models\\x" })
+    CHECK(SafeAssetName(ok), std::string("allowed: '") + ok + "'");
 
   printf("-- synthetic cases\n");
   std::string def = kDefaultDrops, fresh = FreshDropsText(), slim26 = Replace(fresh, "\n" + mig + "\n", "\nmigrated=26\n");

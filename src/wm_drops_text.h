@@ -3,6 +3,11 @@
 // migrated=N in [drops] records the numbered updates a file has had, so each applies once: a player who sets a value
 // back to an old default, or deletes an added line, keeps it. 27 = the one-time removal of unchanged built-in copies.
 static const int kMigrations = 27;
+// model= and sound= values come from shared files (packs): only a name inside BoatCrewMod is allowed. No "..", no drive
+// or stream ':', no leading slash (an absolute or network path). Sub-folders are fine. Used by AssetFile (wm_items.h).
+static bool SafeAssetName(const std::string& v) {
+  return !v.empty() && v.find("..") == std::string::npos && v.find(':') == std::string::npos && v[0] != '\\' && v[0] != '/';
+}
 // The file's own line ending, read from its first line. One CRLF line added to an LF file must not switch every search
 // to CRLF: that once hid migrated=, re-ran every migration and glued the [drops] header to the next line.
 static bool FirstLineCrlf(const std::string& t) { size_t f = t.find('\n'); return f != std::string::npos && f > 0 && t[f - 1] == '\r'; }

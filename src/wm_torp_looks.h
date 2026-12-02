@@ -23,6 +23,7 @@ struct FmodApi {
   int (*setListener)(void*, int, const FmodVec*, const FmodVec*, const FmodVec*, const FmodVec*) = nullptr;
   int (*param)(void*, const char*, float*, float*) = nullptr;
   int (*position)(void*, unsigned*, unsigned) = nullptr;             // FMOD_Channel_GetPosition (optional)
+  int (*priority)(void*, int) = nullptr;                               // FMOD_Channel_SetPriority (optional)
   std::string sfxParam, masterParam;                                   // the effects and master volume sliders' Studio parameters
 };
 static FmodApi g_fm;
@@ -42,6 +43,7 @@ static bool FmodReady() {
     *(void**)&a.stop = P("FMOD_Channel_Stop"); *(void**)&a.coreOf = P("FMOD_Studio_System_GetCoreSystem");
     *(void**)&a.studioListener = P("FMOD_Studio_System_GetListenerAttributes"); *(void**)&a.setListener = P("FMOD_System_Set3DListenerAttributes");
     *(void**)&a.param = P("FMOD_Studio_System_GetParameterByName"); *(void**)&a.position = P("FMOD_Channel_GetPosition");
+    *(void**)&a.priority = P("FMOD_Channel_SetPriority");
     if (!m || !a.createSound || !a.playSound || !a.set3D || !a.minMax || !a.volume || !a.pitch || !a.paused || !a.stop || !a.coreOf || !a.studioListener || !a.setListener) {
       Log("chomper sound: fmodstudio.dll %p or one of its functions is missing; the chompers are silent", m); a.lastTry = 0; return false;
     }
@@ -81,8 +83,8 @@ static bool FmodReady() {
       if (nm.find("Master") != std::string::npos) a.masterParam = nm;
     }
   }
-  a.ok = a.chomp || a.gulp || a.boom || a.organ;
-  Log("chomper sound: %s (chomp.wav %s, gulp.wav %s, boom.wav %s, organ.wav %s; volume sliders %s; effects volume from '%s')", a.ok ? "ready" : "the sound files did not load",
+  a.ok = a.core != nullptr;                                            // ready even without the bundled files: guns' sound= files still play
+  Log("chomper sound: %s (chomp.wav %s, gulp.wav %s, boom.wav %s, organ.wav %s; volume sliders %s; effects volume from '%s')", a.chomp || a.gulp || a.boom || a.organ ? "ready" : "the sound files did not load",
       (r1 ? "FMOD error " + std::to_string(r1) : std::string("loaded")).c_str(), (r2 ? "FMOD error " + std::to_string(r2) : std::string("loaded")).c_str(),
       (r3 ? "FMOD error " + std::to_string(r3) : std::string("loaded")).c_str(), (r4 ? "FMOD error " + std::to_string(r4) : std::string("loaded")).c_str(),
       names.empty() ? "not found" : names.c_str(), a.sfxParam.empty() ? "nothing, full volume" : (a.sfxParam + (a.masterParam.empty() ? std::string(" (no master slider found)") : " x '" + a.masterParam + "'")).c_str());
@@ -116,6 +118,28 @@ static void PlayBoom(V3 p) {
   FmodListener();
   void* ch = FmodPlay(g_fm.boom, p, SfxSlider());
   if (ch) g_fm.minMax(ch, 150, 3000);                                   // loud a long way off
+}
+// sound= on a gun (a pack's or weapons.ini's): its file plays on each own shot, on top of the gun's stock sound, at the
+// effects and master sliders. Each file is loaded once, on its first shot, and kept.
+static void PlayShotSound(const std::string& v, const std::string& gun, V3 p) {
+  static std::map<std::string, void*> loaded; static std::set<std::string> toldGun;
+  if (!FmodReady()) return;
+  auto s = loaded.find(v);
+  if (s == loaded.end()) {
+    std::string f = AssetFile(v, "sounds"); void* snd = nullptr;
+    // 3D, no loop, compressed sample (ogg/mp3 stay compressed; wav/flac are decoded once), linear-square rolloff
+    int r = f.empty() ? -1 : g_fm.createSound(g_fm.core, f.c_str(), 0x10 | 0x1 | 0x200 | 0x400000, nullptr, &snd);
+    if (r != 0) { snd = nullptr; Log("gun sound: '%s' %s (FMOD result %d); '%s' keeps only its own sound", v.c_str(), f.empty() ? "is not a file name inside BoatCrewMod\\sounds" : ("could not be loaded from " + f).c_str(), r, gun.c_str()); }
+    else Log("gun sound: loaded %s", f.c_str());
+    s = loaded.emplace(v, snd).first;
+  }
+  if (!s->second) return;
+  FmodListener();
+  void* ch = FmodPlay(s->second, p, SfxSlider());
+  if (!ch) return;
+  g_fm.minMax(ch, 60, 1500);
+  if (g_fm.priority) g_fm.priority(ch, 200);                           // below the game's own (128): these go quiet first when voices run out
+  if (toldGun.insert(gun).second) Log("gun sound: '%s' fired; it plays %s on each shot", gun.c_str(), v.c_str());
 }
 
 // The Chicago Organ (fx organ, an Unusual): all organs in the battle play one tune at a time together on organ.wav

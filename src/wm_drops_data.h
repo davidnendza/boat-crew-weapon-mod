@@ -37,7 +37,7 @@ static bool g_injectLive = true;                                     // drops.in
 static bool g_dropMessage = true;                                   // drops.ini message=0 hides the kill-feed line
 static std::vector<DropTemplate> g_templates;
 static std::vector<Affix> g_affixes;
-struct UniqueDef { std::string name, base, flavor, fragmentFrom, model, soundFrom, builtFrom; std::vector<std::string> lines, modelKeep; std::vector<AffixOp> ops; double weight = 1; int uses = 0; bool unusual = false; float modelScale = 1.0f; bool modelOwn = false; };
+struct UniqueDef { std::string name, base, flavor, fragmentFrom, model, soundFrom, sound, builtFrom; std::vector<std::string> lines, modelKeep; std::vector<AffixOp> ops; double weight = 1; int uses = 0; bool unusual = false; float modelScale = 1.0f; bool modelOwn = false; };
 static std::vector<UniqueDef> g_uniques;
 static double g_unusualChance = 0.01;                                // drops.ini unusual_chance (kept out of the default file)
 static double g_uniqueChance = 0.04;                                 // drops.ini unique_chance: share of gun drops that are a Unique

@@ -17,6 +17,7 @@ static const Item& ExpandBuiltFrom(const Item& it, Item* buf) {
   buf->ops = b->ops; buf->ops.insert(buf->ops.end(), it.ops.begin(), it.ops.end());
   if (buf->model.empty()) { buf->model = b->model; buf->modelScale = b->modelScale; buf->modelOwnMaterial = b->modelOwnMaterial; buf->modelKeep = b->modelKeep; }
   if (buf->soundFrom.empty()) buf->soundFrom = b->soundFrom;
+  if (buf->sound.empty()) buf->sound = b->sound;
   if (buf->projectileFrom.empty()) buf->projectileFrom = b->projectileFrom;
   if (!buf->cratesPerRound) buf->cratesPerRound = b->cratesPerRound;
   buf->price = b->price;

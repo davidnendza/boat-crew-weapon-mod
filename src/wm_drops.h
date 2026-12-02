@@ -5,15 +5,6 @@ static void ClampCrateSettings() {
   if (g_crateChance < 0) g_crateChance = 0; if (g_crateChance > 1) g_crateChance = 1;
   if (g_crateBonusUses < 0) g_crateBonusUses = 0;
 }
-// The whole file as bytes; false if it cannot be opened.
-static bool ReadWholeFile(const std::string& path, std::string& out) {
-  FILE* f = fopen(path.c_str(), "rb");
-  if (!f) return false;
-  out.clear(); char buf[4096]; size_t n;
-  while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
-  fclose(f);
-  return true;
-}
 // Brings an existing drops.ini up to date (MigrateDropsText): the numbered [drops] migrations, old copies of built-in
 // lines, and once (migration 27) the removal of blocks that equal the built-in ones, which are read from the DLL. What
 // stays is [drops] and the blocks the player changed or added. A file is backed up before any block is removed.
@@ -51,7 +42,8 @@ static std::string g_dropsFile = "drops.ini";                          // the fi
 static void UniqueKey(UniqueDef& u, const std::string& k, const std::string& v) {
   if (k == "name") u.name = v; else if (k == "base") u.base = v; else if (k == "flavor") u.flavor = v; else if (k == "line") u.lines.push_back(v);
   else if (k == "weight") u.weight = atof(v.c_str()); else if (k == "uses") u.uses = atoi(v.c_str()); else if (k == "fragment_from") u.fragmentFrom = v;
-  else if (k == "model") u.model = v;
+  else if (k == "model") u.model = PackAsset(v, "models");
+  else if (k == "sound") u.sound = PackAsset(v, "sounds");
   else if (k == "model_scale") { float sc = (float)atof(v.c_str()); if (sc > 0.01f && sc < 100.f) u.modelScale = sc; }
   else if (k == "model_material") u.modelOwn = (v == "own");
   else if (k == "model_keep") u.modelKeep = SplitList(v);
@@ -199,6 +191,7 @@ static void ReadDropsText(const std::string& text, bool pack) {
       else if (l == "[template]") { g_templates.emplace_back(); sec = 2; }
       else if (l == "[affix]") { g_affixes.emplace_back(); sec = 3; }
       else if (l == "[unique]") { g_uniques.emplace_back(); sec = 4; }
+      else if (l == "[item]") sec = 0;                               // a pack's own guns: read by LoadItems
       else { sec = 0; if (pack) Log("%s: unknown section %s; its lines are skipped", g_dropsFile.c_str(), l.c_str()); }
       continue;
     }
@@ -267,22 +260,18 @@ template <class T> static int DropEarlier(std::vector<T>& v, size_t& start) {
   }
   return n;
 }
-// Content packs: every BoatCrewMod\packs\*.ini, in name order, read after the built-in blocks and before drops.ini. Removing a pack never breaks a
-// save: found guns keep their own stats (inventory.ini stores the rolled numbers, not the affix names).
+// Content packs: every packs\*.ini and packs\<folder>\*.ini (PackFiles), in name order, read after the built-in blocks
+// and before drops.ini. Removing a pack never breaks a save: found guns keep their own stats (inventory.ini stores the
+// rolled numbers, not the affix names). A pack's [item] guns were read earlier, by LoadItems.
 static void LoadPacks() {
-  std::string dir = g_folder + "\\packs"; CreateDirectoryA(dir.c_str(), nullptr);
-  std::vector<std::string> names; WIN32_FIND_DATAA fd;
-  HANDLE h = FindFirstFileA((dir + "\\*.ini").c_str(), &fd);
-  if (h == INVALID_HANDLE_VALUE) return;
-  do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) names.push_back(fd.cFileName); } while (FindNextFileA(h, &fd));
-  FindClose(h);
-  std::sort(names.begin(), names.end());
-  for (const std::string& n : names) {
-    g_dropsFile = "packs\\" + n;
+  for (const PackFile& p : PackFiles()) {
+    g_dropsFile = p.label;
     std::string text;
-    if (!ReadWholeFile(dir + "\\" + n, text)) { Log("%s: could not be opened", g_dropsFile.c_str()); continue; }
+    if (!ReadWholeFile(g_folder + "\\" + p.label, text)) { Log("%s: could not be opened", g_dropsFile.c_str()); continue; }
     size_t t0 = g_templates.size(), a0 = g_affixes.size(), u0 = g_uniques.size();
+    g_packDir = p.dir;
     ReadDropsText(text, true);
+    g_packDir.clear();
     for (size_t i = t0; i < g_templates.size(); i++)
       if (!Usable(g_templates[i])) Log("%s: template '%s' is missing a required key; skipped", g_dropsFile.c_str(), g_templates[i].label.c_str());
     int replaced = DropEarlier(g_affixes, a0) + DropEarlier(g_uniques, u0);
@@ -589,7 +578,7 @@ static bool RollUnique(Item* out, std::string* rarity, bool unusual = false) {
   it.uses = g_usesBase > 0 ? (u->uses > 0 ? u->uses : g_usesBase + 3) : 0;   // uses=0 in [drops] keeps every gun unlimited
   for (const AffixOp& o : u->ops) { Op op; ParseOpKey(o.key, &op); op.value = EvalExpr(o.expr, 1.0); it.ops.push_back(op); }
   it.fragmentFrom = u->fragmentFrom;
-  it.model = u->model; it.modelScale = u->modelScale; it.modelOwnMaterial = u->modelOwn; it.modelKeep = u->modelKeep; it.soundFrom = u->soundFrom;
+  it.model = u->model; it.modelScale = u->modelScale; it.modelOwnMaterial = u->modelOwn; it.modelKeep = u->modelKeep; it.soundFrom = u->soundFrom; it.sound = u->sound;
   std::string name = u->name;
   for (int k = 2; FindItem(name) || IsTombstone(name); k++) name = u->name + " " + std::to_string(k);
   it.name = name;
@@ -658,6 +647,7 @@ static std::string ItemText(const Item& it, bool coop) {
   if (!it.model.empty()) { snprintf(b, sizeof b, "%.3f", it.modelScale); s += "model=" + it.model + "\nmodel_scale=" + b + "\nmodel_material=" + (it.modelOwnMaterial ? "own" : "gun") + "\n"; }
   if (!it.modelKeep.empty()) s += "model_keep=" + JoinList(it.modelKeep) + "\n";
   if (!it.soundFrom.empty()) s += "sound_from=" + it.soundFrom + "\n";
+  if (!it.sound.empty()) s += "sound=" + it.sound + "\n";
   if (!it.builtFrom.empty()) s += "built_from=" + it.builtFrom + "\n";
   if (!coop && it.gw > 0) s += "size=" + std::to_string(it.gw) + "x" + std::to_string(it.gh) + "\n";
   if (!coop && !it.vetCrew.empty()) s += "vet_crew=" + it.vetCrew + "\nvet_kills=" + std::to_string(it.vetKills) + "\n";   // like uses=: changes in battle
