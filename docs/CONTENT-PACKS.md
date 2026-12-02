@@ -666,6 +666,85 @@ fx.set.nthMult=3
 fx.set.killAmmo=0.5
 ```
 
+## A folder pack example: a new gun with its own model and sound
+
+A pack that adds one gun, makes found copies of it drop, and adds a Unique built on it. Lay it out like this:
+
+```
+BoatCrewMod\packs\dragon-guns\
+  guns.ini
+  models\dragon_cannon.obj
+  models\dragon_cannon.mtl
+  sounds\dragon_roar.wav
+```
+
+The model is your own `.obj` file, made as described in
+[Custom gun models](../README.md#custom-gun-models-experimental). The gun is a copy of the 3-inch gun
+(`base=3-inch Gun Player`). `model_keep` leaves the 3-inch's stand, base and hand crank in place, so your model only
+needs the gun itself. The sound is any short `.wav`, `.ogg`, `.mp3` or `.flac` file.
+
+`guns.ini`:
+
+```ini
+# Dragon Guns: one new gun, found copies of it, and a Unique built on it.
+
+# The gun itself. It shows in the refit list of every Heavy and Heavy+ slot, for 4000 RP.
+[item]
+name=Dragon Cannon
+family=Heavy Weapon,Heavy+ Weapon
+base=3-inch Gun Player
+price=4000
+model=dragon_cannon
+model_keep=Stand,US_3in_base,Bofors Hand Crank
+sound=dragon_roar
+description=A 3-inch gun dressed as a dragon. Fires half again as fast, and every shot roars.
+# Change both: the stat card reads roundsPerMinute, the gun fires by shotCooldown.
+mul.roundsPerMinute=1.5
+mul.shotCooldown=0.667
+
+# Found Dragon Cannons, one template per slot family: a template only drops on a boat that has its family. A found
+# one fits every slot the Dragon Cannon fits. Each takes the gun's stats, model, sound and price, with its rolled
+# effects on top.
+# weight only splits the mod guns' fixed share of drops (mod_gun_share) between them. 0.3 is what the mod's own guns
+# use, so this one drops as often as each of them.
+[template]
+label=Dragon Cannon
+family=Heavy Weapon
+base=3-inch Gun Player
+built_from=Dragon Cannon
+weight=0.3
+
+[template]
+label=Dragon Cannon
+family=Heavy+ Weapon
+base=3-inch Gun Player
+built_from=Dragon Cannon
+weight=0.3
+
+# A Unique on the gun. It rolls only on the templates above (same built_from) and keeps the gun's model and sound.
+[unique]
+name=Old Hoardkeeper
+built_from=Dragon Cannon
+uses=8
+# uses=8: it lasts 8 missions. line= and flavor= are only the text on its card; the lines after them do the work.
+line=+50% blast radius
+line=kills refill all of its ammo
+flavor=It has been sleeping on a pile of shells.
+proj.mul.SplashDamageRange=1.5
+fx.set.killAmmo=1
+```
+
+To check it:
+
+1. Start the game. `weaponmod.log` should have `packs\dragon-guns\guns.ini: 1 gun(s) of its own` and
+   `packs\dragon-guns\guns.ini: 2 templates, 0 affixes, 1 uniques (0 replace earlier ones)`.
+2. In the refit screen, the Dragon Cannon is in the list of any Heavy or Heavy+ slot. Fit it (4000 RP): the boat shows
+   your model.
+3. In battle, each shot plays the roar. The first shot writes
+   `gun sound: 'Dragon Cannon' fired; it plays packs\dragon-guns\sounds\dragon_roar on each shot`.
+
+To share the pack, zip the `dragon-guns` folder. Players unzip it into their own `BoatCrewMod\packs`.
+
 ## Checking your pack
 
 `BoatCrewMod\weaponmod.log` has one line per pack file, with how many templates, affixes and Uniques it holds and how

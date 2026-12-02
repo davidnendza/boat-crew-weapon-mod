@@ -1022,6 +1022,17 @@ flavor=Never quite empty.
 fx.set.killAmmo=1
 ```
 
+A pack with its own guns, models and sounds is a folder:
+
+```
+BoatCrewMod\packs\dragon-guns\
+  guns.ini                 the pack's blocks ([item], [template], [unique]; [affix] works too)
+  models\dragon_cannon.obj the gun's look (model=dragon_cannon), with its .mtl
+  sounds\dragon_roar.wav   played on each shot (sound=dragon_roar)
+```
+
+The full `guns.ini` for it is in [A folder pack example](docs/CONTENT-PACKS.md#a-folder-pack-example-a-new-gun-with-its-own-model-and-sound).
+
 ## Custom gun models (experimental)
 
 A hand-made gun in `weapons.ini` can replace its look with a 3D model in the `.obj` format:
