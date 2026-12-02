@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in the mod is broken or behaves wrong
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Mod version
+      description: The first line of `BoatCrewMod\weaponmod.log` in the game folder, or the release zip you installed.
+      placeholder: "0.9.13"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The boat, gun or screen involved, and the steps that lead to it.
+      placeholder: |
+        1. Equip ...
+        2. Start a battle ...
+        3. ...
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Single player or co-op
+      options:
+        - Single player
+        - Co-op (I was the host)
+        - Co-op (I joined)
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: weaponmod.log
+      description: |
+        Attach `BoatCrewMod\weaponmod.log` from the game folder (drag the file in here). If the game was restarted
+        since, the previous run is in `weaponmod.prev.log`. Setting `debug=1` in `BoatCrewMod\drops.ini` gives a more
+        detailed log.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Changes you made to `drops.ini`, content packs you use, other mods, screenshots.
