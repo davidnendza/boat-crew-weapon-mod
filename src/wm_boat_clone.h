@@ -996,7 +996,7 @@ static void ExtraHullCheck(bool logNow) {
 }
 static void SafeExtraHullCheck() {
   static int faults = 0; static DWORD next = 0; if (faults >= 3) return;
-  DWORD now = GetTickCount(); bool logNow = (LONG)(now - next) >= 0; if (logNow) next = now + 1000;
+  DWORD now = GetTickCount(); bool logNow = !next || (LONG)(now - next) >= 0; if (logNow) next = now + 1000;
   __try { ExtraHullCheck(logNow); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra turrets: hull check faults; off"); }
 }
 static void SafeGrowSlotRows(void* ccm, int extra) { __try { GrowSlotRows(ccm, extra); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("loadout rows: fault"); } }
@@ -1233,7 +1233,7 @@ static void ToughenTick() {
 static void SafeToughenTick() {
   static int faults = 0; static DWORD next = 0;
   if (g_extraHp == 1.0f || !g_cloneCraft || faults >= 3) return;
-  DWORD now = GetTickCount(); if ((LONG)(now - next) < 0) return; next = now + 500;
+  DWORD now = GetTickCount(); if (next && (LONG)(now - next) < 0) return; next = now + 500;
   __try { ToughenTick(); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra boat: faults while toughening the hull; off"); }
 }
@@ -1256,7 +1256,8 @@ static void BoatCloneTick() {
   SafeSailsTick();
   SafeXtCamSync();
   DWORD now = GetTickCount();
-  if ((LONG)(now - g_cloneNextCheck) < 0) return;
+  // a 0 start must not wait: GetTickCount passes 2^31 after 24.8 days of uptime and (LONG)(now - 0) turns negative (12-11)
+  if (g_cloneNextCheck && (LONG)(now - g_cloneNextCheck) < 0) return;
   g_cloneNextCheck = now + 5000;
   LogScaledRide();
   SafeForeGunDiag();
@@ -1282,7 +1283,7 @@ static void BoatCloneTick() {
 // one that owns the extra boat, whose copy then loads as a second PT-109) would loop the same way.
 static void RosterTick() {
   static DWORD next = 0; DWORD now = GetTickCount();
-  if (!g_cloneWanted.empty() || (LONG)(now - next) < 0) return;      // with the extra boat on, BoatCloneTick does it
+  if (!g_cloneWanted.empty() || (next && (LONG)(now - next) < 0)) return;      // with the extra boat on, BoatCloneTick does it
   next = now + 2000;
   SafeGrowRosterPanels();
 }
