@@ -121,17 +121,31 @@ static void* MaterialFromShader(const char* n);                        // wm_cre
 static const char* kHideOnModel[] = { "PT-109_Body", "PT-109_Frame", "PT-109_FloorAndWalls", "Ship_Structure_Intake", "Ship_Decor_Radar",
   "Rigged PT-Antenna", "Ship_Decor_LifeBoat", "FlagHorizontal", "BoatObject_PANEL", "BoatObject_Display", "BoatObject_Throttle",
   "PT-109_ROPE", "Ship_Decor_LifeRing", "Ship_Decor_Cargo_Net", "WM kill marks" };   // PT-shaped deck dressing, and marks copied from the stock boat
-static void HideByName(void* t, int depth, int& hidden, int& nodes) {
+// drops.ini extra_boat_hide=Name,Name replaces kHideOnModel with exact names (the root itself is never matched); a name
+// no part has, such as 'none', hides nothing, so a model can sit ON the donor hull (the gunboat's tub bases).
+static std::vector<std::string> HideNames() {
+  std::vector<std::string> out; std::string cur;
+  for (char ch : g_extraHide + ",") {
+    if (ch != ',') { cur += ch; continue; }
+    size_t a = cur.find_first_not_of(" \t"), b = cur.find_last_not_of(" \t");
+    if (a != std::string::npos) out.push_back(cur.substr(a, b - a + 1));
+    cur.clear();
+  }
+  return out;
+}
+static void HideByName(void* t, int depth, int& hidden, int& nodes, const std::vector<std::string>& exact) {
   if (!t || depth > 16) return;
   std::string n = NameOf(t);
-  for (const char* h : kHideOnModel)
-    if (n.compare(0, strlen(h), h) == 0) {
-      nodes++;
-      for (void* r : RenderersUnder(t)) { if (!IsMeshRenderer(r)) continue; bool off = true; void* a[1] = { &off }; Invoke(g_mapi.forceOff, r, a); hidden++; }
-      return;
-    }
+  bool match = false;
+  if (depth > 0 && !exact.empty()) { for (const std::string& h : exact) if (n == h) { match = true; break; } }
+  else if (exact.empty()) { for (const char* h : kHideOnModel) if (n.compare(0, strlen(h), h) == 0) { match = true; break; } }
+  if (match) {
+    nodes++;
+    for (void* r : RenderersUnder(t)) { if (!IsMeshRenderer(r)) continue; bool off = true; void* a[1] = { &off }; Invoke(g_mapi.forceOff, r, a); hidden++; }
+    return;
+  }
   int c = Unbox32(Invoke(g_mapi.childCount, t));
-  for (int i = 0; i < c && i < 512; i++) { void* a[1] = { &i }; HideByName(Invoke(g_mapi.getChild, t, a), depth + 1, hidden, nodes); }
+  for (int i = 0; i < c && i < 512; i++) { void* a[1] = { &i }; HideByName(Invoke(g_mapi.getChild, t, a), depth + 1, hidden, nodes, exact); }
 }
 static std::map<std::string, std::array<float, 3>> ReadMtlColors(const std::string& path) {   // newmtl name -> Kd
   std::map<std::string, std::array<float, 3>> out;
@@ -157,7 +171,7 @@ static void ApplyExtraModel(void* cloneTr, bool showroom) {
   void* root = LoadModelCopy(base + ".obj", g_extraClass);
   if (!root) return;
   int hidden = 0, nodes = 0;
-  HideByName(cloneTr, 0, hidden, nodes);
+  HideByName(cloneTr, 0, hidden, nodes, HideNames());
   void* rootT = Invoke(g_mapi.goTransform, root);
   { bool keepWorld = false; void* a[2] = { cloneTr, &keepWorld }; Invoke(m_setParent, rootT, a); }
   V3 zero = { 0, 0, 0 }, one = { 1, 1, 1 }; Q4 ident = { 0, 0, 0, 1 };
@@ -220,6 +234,42 @@ struct ExtraTurret { const char* name; const char* from; float x, y, z; };
 static const ExtraTurret kExtraTurrets[] = {
   { "Turret Port 1", "Left Turret", -1.3f, 0.9f, 0.5f },  { "Turret Port 2", "Left Turret", -1.3f, 0.9f, -2.6f },
   { "Turret Stbd 1", "Right Turret", 1.3f, 0.9f, -2.6f }, { "Turret Stbd 2", "Right Turret", 1.7f, 0.9f, -5.2f } };
+// drops.ini extra_boat_slots=Name:From:x:y:z;... (root frame, metres) replaces kExtraTurrets: each entry is a new slot
+// Name copied from the boat's slot From. An entry with From '-' (a move, on another branch) or a bad number is skipped.
+struct XtSpec { std::string name, from; float x, y, z; };
+static bool ParseXtSpecs(const std::string& spec, std::vector<XtSpec>& out, std::string& skipped) {
+  auto trim = [](const std::string& s) { size_t a = s.find_first_not_of(" 	"), b = s.find_last_not_of(" 	"); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); };
+  size_t at = 0;
+  while (at <= spec.size()) {
+    size_t end = spec.find(';', at); if (end == std::string::npos) end = spec.size();
+    std::string item = trim(spec.substr(at, end - at)); at = end + 1;
+    if (item.empty()) continue;
+    std::vector<std::string> f; size_t p = 0;
+    while (true) { size_t q = item.find(':', p); f.push_back(trim(item.substr(p, q == std::string::npos ? std::string::npos : q - p))); if (q == std::string::npos) break; p = q + 1; }
+    bool ok = (f.size() == 5 || f.size() == 6) && !f[0].empty() && !f[1].empty() && f[1] != "-";   // a 6th field (yaw) is ignored here
+    float n[3] = {};
+    for (int i = 0; ok && i < 3; i++) { char* e = nullptr; n[i] = strtof(f[2 + i].c_str(), &e); ok = !f[2 + i].empty() && e && *e == 0 && fabsf(n[i]) <= 20; }
+    if (!ok) { skipped += " '" + item + "'"; continue; }
+    out.push_back({ f[0], f[1], n[0], n[1], n[2] });
+  }
+  return !out.empty();
+}
+static const std::vector<XtSpec>& ExtraTurretList() {
+  static std::vector<XtSpec> v; static bool done = false;
+  if (done) return v;
+  done = true;
+  { std::vector<XtSpec> t; std::string sk;                            // self-check of the parser: one good entry, one bad
+    bool good = ParseXtSpecs("Tub A:Left Turret:-1.5:0.9:-2; Tub B:-:0:0:0", t, sk) && t.size() == 1 && t[0].from == "Left Turret" && t[0].z == -2.0f && !sk.empty();
+    if (!good) Log("extra turrets: extra_boat_slots parser self-check FAILED"); }
+  std::string skipped;
+  if (!g_extraSlotsSpec.empty() && ParseXtSpecs(g_extraSlotsSpec, v, skipped))
+    Log("extra turrets: extra_boat_slots: %d slots%s%s", (int)v.size(), skipped.empty() ? "" : "; skipped (not Name:From:x:y:z):", skipped.c_str());
+  else {
+    if (!g_extraSlotsSpec.empty()) Log("extra turrets: extra_boat_slots has no usable entry%s; the stock extra turrets are used", skipped.c_str());
+    for (const ExtraTurret& e : kExtraTurrets) v.push_back({ e.name, e.from, e.x, e.y, e.z });
+  }
+  return v;
+}
 static void* ChildNamed(void* t, const char* name) {
   int n = Unbox32(Invoke(g_mapi.childCount, t));
   for (int i = 0; i < n && i < 256; i++) { void* a[1] = { &i }; void* c = Invoke(g_mapi.getChild, t, a); if (c && NameOf(c) == name) return c; }
@@ -349,20 +399,23 @@ static void* ExtraHullPart(void* srcHull, void* srcTr, void* cTr, const char* na
   if (oVital >= 0) *(bool*)((char*)h + oVital) = false;
   // [NonSerialized] fields come out of Instantiate as 0: maxHP = MAXHp * the three multipliers = 0, so the part reads as
   // destroyed and its gun's VisualReactor.checkDamage (hp <= 0) throbs red. Copy them, the HP and the team codes.
-  static int oMul[3] = { -2 }, oHp = -1, oEnt = -1, oTeam = -1;
+  static int oMul[3] = { -2 }, oHp = -1, oEnt = -1, oTeam = -1, oMax = -1;
   if (oMul[0] == -2) {
     oMul[0] = FieldOffset("Core", "HealthPart", "multiplierMAX"); oMul[1] = FieldOffset("Core", "HealthPart", "multiplierProgressionEngine");
     oMul[2] = FieldOffset("Core", "HealthPart", "multiplierUpgradeEngine"); oHp = FieldOffset("Core", "HealthPart", "_hp");
-    oEnt = FieldOffset("Core", "HealthPart", "entityCode"); oTeam = FieldOffset("Core", "HealthPart", "teamCode");
+    oEnt = FieldOffset("Core", "HealthPart", "entityCode"); oTeam = FieldOffset("Core", "HealthPart", "teamCode"); oMax = FieldOffset("Core", "HealthPart", "MAXHp");
   }
   for (int o : oMul) if (o >= 0) *(float*)((char*)h + o) = *(float*)((char*)srcHull + o);
   if (oHp >= 0) *(float*)((char*)h + oHp) = *(float*)((char*)srcHull + oHp);
+  // the new tubs stand at the hull edge where shells land (the stock ones sit inboard): twice the HP, or every few hits the
+  // destroyed mount throws its gunner overboard (GunMount.FixedUpdateMe, gunboat test 12-06)
+  if (oMax >= 0 && oHp >= 0) { *(int*)((char*)h + oMax) *= 2; *(float*)((char*)h + oHp) *= 2; }
   if (oEnt >= 0) *(int*)((char*)h + oEnt) = *(int*)((char*)srcHull + oEnt);
   if (oTeam >= 0) *(int*)((char*)h + oTeam) = *(int*)((char*)srcHull + oTeam);
   return h;
 }
 static std::vector<void*> g_xtAdded;                                 // every extra slot made (battle boat and showroom boats); dead ones pruned
-static void* g_xtSrcOff[4]; static int g_xtSrcOffN = 0;              // sources switched off during AddExtraTurrets (back on at the end, or on a fault)
+static void* g_xtSrcOff[16]; static int g_xtSrcOffN = 0;              // sources switched off during AddExtraTurrets (back on at the end, or on a fault)
 static void ExtraTurretSourcesOn() {
   bool on = true; void* a[1] = { &on };
   for (int i = 0; i < g_xtSrcOffN; i++) Invoke(m_setActive, g_xtSrcOff[i], a);
@@ -403,13 +456,15 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
   void* sys = wm ? *(void**)((char*)wm + oSystems) : nullptr;
   void* slots = *(void**)((char*)coll + oSlots);
   if (!wsTr || !wm || !sys || !slots) { Log("extra turrets (%s): no Weapon Systems / WeaponManager / slots (%p %p %p %p)", where, wsTr, wm, sys, slots); return; }
-  if (ChildNamed(wsTr, kExtraTurrets[0].name)) { DLog("extra turrets (%s): already there", where); return; }
   g_xtStep = 2;
   int n = ArrLen(sys), nSlots0 = ListCount(slots);
   std::vector<void*> added;
   std::string text;
   g_xtSrcOffN = 0;
-  for (const ExtraTurret& e : kExtraTurrets) {
+  int already = 0;
+  for (const XtSpec& sp : ExtraTurretList()) {
+    if (ChildNamed(wsTr, sp.name.c_str())) { already++; continue; }  // the battle boat keeps its slots; the showroom boat is new each visit
+    const ExtraTurret e = { sp.name.c_str(), sp.from.c_str(), sp.x, sp.y, sp.z };
     void* srcTr = ChildNamed(wsTr, e.from);
     void* srcWs = srcTr ? Invoke(g_mapi.getComponent, srcTr, (void**)&wsType) : nullptr;
     if (!srcWs) { Log("extra turrets (%s): no '%s' to copy for '%s'", where, e.from, e.name); continue; }
@@ -422,7 +477,7 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
     bool off = false, on = true; void* aOff[1] = { &off }; void* aOn[1] = { &on };
     // an inactive source gives an inactive copy: no Awake yet. Sources stay off until every copy exists: switching one back
     // on runs its first Awake (the mod's Inject adds 183 guns), and the next copy would take those along.
-    if (srcOn && g_xtSrcOffN < 4) { Invoke(m_setActive, srcGo, aOff); g_xtSrcOff[g_xtSrcOffN++] = srcGo; }
+    if (srcOn && g_xtSrcOffN < 16) { Invoke(m_setActive, srcGo, aOff); g_xtSrcOff[g_xtSrcOffN++] = srcGo; }
     void* cloneWs = CloneObject(srcWs);                                 // clone the component: m_getTransform is Component's, not GameObject's
     void* cloneGo = cloneWs ? Invoke(m_getGameObject, cloneWs) : nullptr;
     if (!cloneGo) { Log("extra turrets (%s): Instantiate of '%s' failed", where, e.from); continue; }
@@ -477,7 +532,7 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
     text += buf;
   }
   ExtraTurretSourcesOn();
-  if (added.empty()) return;
+  if (added.empty()) { if (already) DLog("extra turrets (%s): already there (%d)", where, already); return; }
   g_xtStep = 20;
   void* grown = arrNew(wsCls, (size_t)n + added.size());
   if (!grown) { Log("extra turrets (%s): il2cpp_array_new failed; the new slots are not in WeaponManager.systems", where); return; }
@@ -493,6 +548,53 @@ static void AddExtraTurretsGuarded(void* boat, void* coll, const char* where) {
   __except (EXCEPTION_EXECUTE_HANDLER) {
     __try { ExtraTurretSourcesOn(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     if (++faults >= 3) Log("extra turrets: faults; no more extra turrets this session"); else Log("extra turrets (%s): fault at step %d", where, g_xtStep); }
+}
+// drops.ini extra_boat_strip=Name,Name (the PT gunboat, traced 12-06): torpedo launchers taken off the extra boat. The
+// loadout screen's torpedo list (fillCraftSlotsTorpedoes 0x1808E7EB0), the HUD and the firing read WeaponManager.launchers;
+// the cost (getTotalCost 0x1808ED450) and the save walk CustomCollection.slots. So each named launcher's GameObject is
+// switched off, its CustomSlot leaves the slots list and launchers[] is written again without it (no nulls: the torpedo
+// list does not check for them). A second run finds nothing to take off.
+static void StripLaunchers(void* boat, void* coll, const char* where) {
+  static int oWm = -2, oLaunch = -1, oSlots = -1, sMain = -1; static void* lCls = nullptr; static void* (*arrNew)(void*, size_t) = nullptr;
+  if (g_extraStrip.empty() || !boat || !coll) return;
+  if (oWm == -2) {
+    oWm = FieldOffset("Core", "CombatEntity", "weaponManager"); oLaunch = FieldOffset("Core", "WeaponManager", "launchers");
+    oSlots = FieldOffset("Core.Customization", "CustomCollection", "slots"); sMain = FieldOffset("Core.Customization", "CustomSlot", "mainObject");
+    lCls = FindClass("Core", "TorpedoLauncher"); arrNew = (void* (*)(void*, size_t))GetProcAddress(g_ga, "il2cpp_array_new");
+    if (oWm < 0 || oLaunch < 0 || oSlots < 0 || sMain < 0 || !lCls || !arrNew)
+      Log("gunboat: MISSING PIECES (weaponManager %d launchers %d slots %d mainObject %d TorpedoLauncher %p array_new %p); torpedoes stay", oWm, oLaunch, oSlots, sMain, lCls, (void*)arrNew);
+  }
+  if (oWm < 0 || oLaunch < 0 || oSlots < 0 || sMain < 0 || !lCls || !arrNew) return;
+  std::vector<std::string> names; { std::string cur; for (char ch : g_extraStrip + ",") { if (ch != ',') { cur += ch; continue; }
+    size_t a = cur.find_first_not_of(" 	"), b = cur.find_last_not_of(" 	"); if (a != std::string::npos) names.push_back(cur.substr(a, b - a + 1)); cur.clear(); } }
+  void* wm = *(void**)((char*)boat + oWm);
+  void* arr = wm ? *(void**)((char*)wm + oLaunch) : nullptr;
+  void* slots = *(void**)((char*)coll + oSlots);
+  if (!arr || !slots) { Log("gunboat (%s): no launchers or slots (%p %p)", where, arr, slots); return; }
+  int n = ArrLen(arr), slots0 = ListCount(slots);
+  std::vector<void*> keep; std::string off; std::vector<bool> hit(names.size(), false);
+  for (int i = 0; i < n; i++) {
+    void* L = ArrAt(arr, i); if (!L) continue;
+    std::string nm = NameOf(L);
+    size_t k = 0; while (k < names.size() && names[k] != nm) k++;
+    if (k == names.size()) { keep.push_back(L); continue; }
+    hit[k] = true;
+    bool f = false; void* a[1] = { &f }; Invoke(m_setActive, Invoke(m_getGameObject, L), a);
+    for (int j = ListCount(slots) - 1; j >= 0; j--) { void* sl = ListAt(slots, j); if (sl && *(void**)((char*)sl + sMain) == L) ListRemoveAt(slots, j); }
+    off += " '" + nm + "'";
+  }
+  if ((int)keep.size() == n) { DLog("gunboat (%s): no launcher left to take off", where); return; }
+  void* grown = arrNew(lCls, keep.size());
+  if (!grown) { Log("gunboat (%s): il2cpp_array_new failed; launchers[] unchanged", where); return; }
+  for (size_t i = 0; i < keep.size(); i++) SetRef(grown, (char*)ArrData(grown) + 8 * i, keep[i]);
+  SetRef(wm, (char*)wm + oLaunch, grown);
+  std::string missing; for (size_t k = 0; k < names.size(); k++) if (!hit[k]) missing += " '" + names[k] + "'";
+  Log("gunboat (%s): launchers %d -> %d, CustomSlots %d -> %d, off:%s%s%s", where, n, (int)keep.size(), slots0, ListCount(slots), off.c_str(),
+      missing.empty() ? "" : "; not found among launchers:", missing.c_str());
+}
+static void StripLaunchersGuarded(void* boat, void* coll, const char* where) {
+  static int faults = 0; if (faults >= 3) return;
+  __try { StripLaunchers(boat, coll, where); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("gunboat: strip faults; off"); else Log("gunboat (%s): strip fault", where); }
 }
 
 // ---- the extra boat's roster card: own type label and silhouette. ItemBoatType's ctor (0x18086B300, called directly
@@ -519,7 +621,11 @@ static void* ExtraSilhouette() {
   Pin(got);
   return got;
 }
+static void SafeGrowRosterPanels();                                    // below
 static void AfterItemBoatCtor(void* self, void* coll) {
+  // the roster builds a card per boat right here, so the panels are sized while it is on screen (12-11: the 5 s tick never
+  // got to it and the roster looped)
+  static DWORD grownAt = 0; if (GetTickCount() - grownAt > 500) { grownAt = GetTickCount(); SafeGrowRosterPanels(); }
   if (!coll || CollClass(coll) != g_extraClass) return;
   static int oDesc = -2, oSprite = -2;
   if (oDesc == -2) { oDesc = FieldOffset("Core.BoatTypeManagement", "ItemBoatType", "_desc"); oSprite = FieldOffset("Core.BoatTypeManagement", "ItemBoatType", "_sprite"); }
@@ -631,6 +737,7 @@ static void ExtraBoatAdd(void* gm) {
   }
   SafeExtraCamera(clone);
   AddExtraTurretsGuarded(clone, coll, "battle boat");
+  StripLaunchersGuarded(clone, coll, "battle boat");
   ApplyExtraModelGuarded(cloneTr);
   if (!ListAdd(list, nc)) { Log("extra boat: could not add to playerCrafts; the copy stays unused"); return; }
   g_cloneCraft = clone; g_cloneStock = stock; g_cloneLastSeen = -1;
@@ -892,10 +999,10 @@ static void ForeGunDiag() {
         mGetPos, mInvPt, mInHier, oWm, oSys, oSel, oSeats, oDyn, oTree, oCasters);
   }
   if (!ok || !g_cloneCraft || !EngagementInstance() || PlayerCraft() != g_cloneCraft) return;
-  static void* battle = nullptr; static int lines = 0;
+  static void* battle = nullptr; static int lines = 0, calls = 0;
   void* eng = EngagementInstance();
-  bool fresh = eng != battle; if (fresh) { battle = eng; lines = 0; }
-  if (lines >= 60) return;
+  bool fresh = eng != battle; if (fresh) { battle = eng; lines = 0; calls = 0; }
+  if (lines >= 200 || (calls++ % 6 != 0)) return;                    // every 30 s (called every 5 s)
   auto active = [&](void* comp) { if (!Alive(comp)) return false; void* r = Invoke(mInHier, Invoke(m_getGameObject, comp)); return r && *(bool*)((char*)r + 0x10); };
   auto tree = [&](void* np) { void* t = np ? *(void**)((char*)np + oTree) : nullptr; return t ? Str(t) : std::string("-"); };
   void* dyn = g_cloneNav && Alive(g_cloneNav) ? *(void**)((char*)g_cloneNav + oDyn) : nullptr;
@@ -914,7 +1021,9 @@ static void ForeGunDiag() {
   void* wm = *(void**)((char*)g_cloneCraft + oWm); void* sys = wm ? *(void**)((char*)wm + oSys) : nullptr;
   V3 navPos = dyn ? GetV3(mGetPos, Invoke(m_getTransform, g_cloneNav)) : V3{ 0, 0, 0 };
   for (int i = 0; i < ArrLen(sys); i++) {
-    void* ws = ArrAt(sys, i); if (!ws || NameOf(ws) != "BoatWeaponSlot_MainGun_Fore") continue;
+    void* ws = ArrAt(sys, i); if (!ws) continue;
+    std::string wn = NameOf(ws);                                       // the fore gun, the stock tubs and every added slot
+    if (wn != "BoatWeaponSlot_MainGun_Fore" && wn != "Left Turret" && wn != "Right Turret" && std::find(g_xtAdded.begin(), g_xtAdded.end(), ws) == g_xtAdded.end()) continue;
     void* gm = *(void**)((char*)ws + oSel); if (!gm) continue;
     void* seats = *(void**)((char*)gm + oSeats);
     std::string text;
@@ -996,7 +1105,7 @@ static void ExtraHullCheck(bool logNow) {
 }
 static void SafeExtraHullCheck() {
   static int faults = 0; static DWORD next = 0; if (faults >= 3) return;
-  DWORD now = GetTickCount(); bool logNow = (LONG)(now - next) >= 0; if (logNow) next = now + 1000;
+  DWORD now = GetTickCount(); bool logNow = !next || (LONG)(now - next) >= 0; if (logNow) next = now + 1000;
   __try { ExtraHullCheck(logNow); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra turrets: hull check faults; off"); }
 }
 static void SafeGrowSlotRows(void* ccm, int extra) { __try { GrowSlotRows(ccm, extra); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("loadout rows: fault"); } }
@@ -1015,7 +1124,8 @@ static void CcmRelabel(void* self) {
     SetCollClass(coll, g_extraClass);
     ApplyExtraModelGuarded(Invoke(m_getTransform, sel), true);           // the showroom is rebuilt each visit, so each visit
     AddExtraTurretsGuarded(sel, coll, "loadout screen");
-    SafeGrowSlotRows(self, (int)(sizeof kExtraTurrets / sizeof kExtraTurrets[0]));
+    StripLaunchersGuarded(sel, coll, "loadout screen");
+    SafeGrowSlotRows(self, (int)ExtraTurretList().size());
     Log("showroom: Awake relabelled '%s' %s -> %s (if the game's 'Attempting craft load from save' line in Player.log names %s, it ran too early)",
         NameOf(Invoke(m_getGameObject, sel)).c_str(), was.c_str(), g_extraClass.c_str(), was.c_str());
   }
@@ -1129,6 +1239,9 @@ static void GrowRosterPanels() {
     if (!p) continue;
     int* sz = (int*)((char*)p + offSize);                              // Vector2Int; Capacity = x * y
     int cap = sz[0] * sz[1];
+    static std::set<std::string> seen;
+    char key[96]; snprintf(key, sizeof key, "%p %dx%d %d/%d", p, sz[0], sz[1], boats, owned);
+    if (seen.insert(key).second) Log("boat roster: panel '%s' %dx%d, %d owned boats, room wanted %d", NameOf(Invoke(m_getGameObject, p)).c_str(), sz[0], sz[1], owned, boats - 1);
     if (cap <= 1 || cap >= boats - 1) continue;                        // the active panel holds 1
     int wasX = sz[0], wasY = sz[1];
     int& grow = sz[0] >= sz[1] ? sz[0] : sz[1];
@@ -1233,7 +1346,7 @@ static void ToughenTick() {
 static void SafeToughenTick() {
   static int faults = 0; static DWORD next = 0;
   if (g_extraHp == 1.0f || !g_cloneCraft || faults >= 3) return;
-  DWORD now = GetTickCount(); if ((LONG)(now - next) < 0) return; next = now + 500;
+  DWORD now = GetTickCount(); if (next && (LONG)(now - next) < 0) return; next = now + 500;
   __try { ToughenTick(); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra boat: faults while toughening the hull; off"); }
 }
@@ -1256,7 +1369,8 @@ static void BoatCloneTick() {
   SafeSailsTick();
   SafeXtCamSync();
   DWORD now = GetTickCount();
-  if ((LONG)(now - g_cloneNextCheck) < 0) return;
+  // a 0 start must not wait: GetTickCount passes 2^31 after 24.8 days of uptime and (LONG)(now - 0) turns negative (12-11)
+  if (g_cloneNextCheck && (LONG)(now - g_cloneNextCheck) < 0) return;
   g_cloneNextCheck = now + 5000;
   LogScaledRide();
   SafeForeGunDiag();
@@ -1265,6 +1379,7 @@ static void BoatCloneTick() {
   SafeGrowRosterPanels();
   void* pc = PlayerCraft();
   int seen = !pc ? 0 : pc == g_cloneCraft ? 1 : pc == g_cloneStock ? 2 : 3;
+  static DWORD beatAt = 0; if (now - beatAt > 60000) { beatAt = now; Log("extra boat: tick alive (copy %p, player boat %p, seen %d)", g_cloneCraft, pc, seen); }
   if (seen == 1 || seen == 2) RepointNavManager(seen == 1);          // the nav world follows whichever boat is live
   SettleCopy(seen);
   ExtraGrantTick();
@@ -1282,7 +1397,7 @@ static void BoatCloneTick() {
 // one that owns the extra boat, whose copy then loads as a second PT-109) would loop the same way.
 static void RosterTick() {
   static DWORD next = 0; DWORD now = GetTickCount();
-  if (!g_cloneWanted.empty() || (LONG)(now - next) < 0) return;      // with the extra boat on, BoatCloneTick does it
+  if (!g_cloneWanted.empty() || (next && (LONG)(now - next) < 0)) return;      // with the extra boat on, BoatCloneTick does it
   next = now + 2000;
   SafeGrowRosterPanels();
 }

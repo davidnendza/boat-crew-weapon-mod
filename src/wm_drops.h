@@ -124,6 +124,9 @@ static bool g_newsreelOn = true;                                     // drops.in
 static int g_newsreelKeep = 10;                                      // drops.ini newsreel_keep: GIFs kept, oldest deleted (0 = all)
 static bool g_killMarks = true;                                      // drops.ini kill_marks: 0 hides the hull tallies (wm_kill_marks.h), kills still count
 static std::string g_cloneWanted;                                    // drops.ini extra_boat: the donor class of the extra boat (wm_boat_clone.h), TEST only
+static std::string g_extraSlotsSpec;                                // drops.ini extra_boat_slots=Name:From:x:y:z;... slots added to the extra boat, copied from its slot From (wm_boat_clone.h), TEST only
+static std::string g_extraStrip;                                    // drops.ini extra_boat_strip=Name,Name: torpedo launchers taken off the extra boat (wm_boat_clone.h), TEST only
+static std::string g_extraHide;                                     // drops.ini extra_boat_hide=Name,Name: exact names of the donor's parts hidden under the model ('none' = nothing; unset = the PT hull list) (wm_boat_clone.h), TEST only
 static std::string g_extraTitle;                                    // drops.ini extra_boat_title: the extra boat's type label on the roster card (wm_boat_clone.h), TEST only
 static std::string g_extraModel;                                    // drops.ini extra_boat_model: an OBJ in BoatCrewMod\models that replaces the extra boat's hull look (wm_boat_clone.h), TEST only
 static float g_extraHp = 1.0f;                                      // drops.ini extra_boat_hp: hull HP multiplier of the extra boat (wm_boat_clone.h), TEST only
@@ -144,6 +147,9 @@ static bool CrewVisKey(const std::string& k, const std::string& v) {
   else if (k == "crew_aim_line") g_crewLine = atoi(v.c_str()) != 0;
   else if (k == "extra_boat") g_cloneWanted = v;                       // TEST only, not written to drops.ini by the mod
   else if (k == "extra_boat_title") g_extraTitle = v;                  // TEST only
+  else if (k == "extra_boat_slots") g_extraSlotsSpec = v;              // TEST only
+  else if (k == "extra_boat_hide") g_extraHide = v;                    // TEST only
+  else if (k == "extra_boat_strip") g_extraStrip = v;                  // TEST only
   else if (k == "extra_boat_model") g_extraModel = v;                  // TEST only
   else if (k == "extra_boat_hp") { g_extraHp = (float)atof(v.c_str()); if (!(g_extraHp >= 0.1f && g_extraHp <= 20.0f)) g_extraHp = 1.0f; }   // TEST only
   else if (k == "extra_boat_camera") { g_extraCam = (float)atof(v.c_str()); if (!(g_extraCam >= 0.5f && g_extraCam <= 12.0f)) g_extraCam = 0.0f; }
