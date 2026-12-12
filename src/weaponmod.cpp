@@ -35,6 +35,7 @@
 #include <set>
 #include <random>
 #include <array>
+#include <deque>
 #include "crew_report.h"
 #include "crew_talk.h"                                             // includes crew_mail.h and crew_life.h
 #include "crew_bonds.h"

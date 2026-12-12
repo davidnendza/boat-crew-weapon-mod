@@ -242,6 +242,34 @@ stay).
 A Unique is dropped at load if it has no name, no edit line, or neither `base` nor `built_from`. The log has the same
 `is missing a required key` line as for an affix. Any other unknown key logs `<file>: unknown unique key 'k'`.
 
+### `[boat]`
+
+Test feature. A new player boat: a copy of one of the six stock boats (its donor) with a class of its own, listed next
+to the stock boats. The roster gives it to you for free. The copy keeps the donor's crew deck, so the donor also picks
+where the crew can walk. Only packs can add boats; a `[boat]` block in `drops.ini` is ignored. Pack boats are for single
+player (co-op is not supported).
+
+| Key | What it does |
+| --- | --- |
+| `id` | Required. The boat's class and save name: 3 to 24 letters, digits or `-`, with at least one letter. **Never rename it** once a save has the boat. It must not be a stock class. If two blocks use one id (any case), the first one read counts. |
+| `donor` | Required. The stock boat it copies, by class: `PT-109`, `PT-6`, `PT-20`, `PT-95`, `PT-658` or `PC-461`. |
+| `title` | The type label on the roster card. |
+| `model` | An `.obj` hung on the copy, in the boat's own frame (see [Models and sounds](#models-and-sounds)). `<model>_silhouette.png` next to it (512x171, white shape in alpha) becomes the roster card picture. |
+| `hide` | Comma-separated exact names of donor parts hidden under the model. `none` hides nothing. Unset on a PT-109 copy with a model hides the PT hull and deck dressing; unset on another donor hides nothing. |
+| `strip` | Comma-separated names of torpedo launchers taken off the copy. |
+| `slots` | New gun slots: `Name:From:x:y:z;...`. Each is a copy of the boat's slot `From`, at x, y, z metres in the boat's frame (-20 to 20). Names must be new; **never rename one**, saved guns are kept by slot name. |
+| `hp` | Hull HP multiplier, 0.1 to 20. Default 1. |
+| `scale` | Size of the whole boat, 0.5 to 6. Default 1. Crew stay normal size. |
+| `camera` | Battle camera zoom-out, 0.5 to 12. Default: the `scale`. |
+| `overboard` | Share of shell-blast hits that can still throw a crew member of this boat overboard, 0 to 1 (0.05 = one hit in 20). Default 1, the game's own. A big boat draws fire from big guns, and the blasts can empty its deck. |
+
+A value out of range logs a line and uses the default. Each boat logs a `boats: <id> from <file>: ...` line at start,
+and `extra boat: registered <id> ...` (or `REFUSED: ...` with the reason) once the game has its boats.
+
+A save stores a pack boat as its donor plus the key `MOD_BOAT=<id>`. If you remove the pack, the boat comes back as a
+plain copy of its donor titled `<id> (pack missing)`, so the save keeps it; guns in its added slots are lost when you save.
+Without the mod, each pack boat loads as one more copy of its donor.
+
 ## Models and sounds
 
 `[item]` and `[unique]` blocks can give a gun its own look (`model=`) and an extra sound on each shot (`sound=`). Both

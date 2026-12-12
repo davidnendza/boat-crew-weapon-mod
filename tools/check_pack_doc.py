@@ -5,6 +5,7 @@
 Fails when:
 - an fx effect or stat field used by the shipped content (kDefaultDrops in src/wm_drops_data.h) is not in the doc;
 - the doc names an effect that only the hidden tier uses (src/wm_unusual.h), or names that tier itself.
+- a [boat] key that BoatKey (src/wm_drops_text.h) reads is not in the doc's `[boat]` section;
 Warns (no failure) about effects the code reads that neither shipped content nor the doc mention.
 """
 import glob
@@ -45,10 +46,17 @@ errors += [f"the doc names a hidden-tier effect (line {doc[:doc.find(n)].count(c
 if re.search(r"(?i)\bunusual\b", doc):
     errors.append("the doc names the hidden tier")
 warnings = sorted(code_fx - public_fx - hidden_fx - doc_words)
+boat_src = read("src/wm_drops_text.h")
+boat_fn = boat_src[boat_src.find("static int BoatKey("):boat_src.find("static std::string BoatBlockProblem(")]
+boat_keys = set(re.findall(r'k == "(\w+)"', boat_fn)) - {"grant"}  # grant is read only to say it is no longer needed
+boat_doc = doc[doc.find("### `[boat]`"):doc.find("## Models and sounds")] if "### `[boat]`" in doc else ""
+if not boat_keys:
+    errors.append("no [boat] keys found in BoatKey (src/wm_drops_text.h); update this script")
+errors += [f"[boat] key {k} is read by BoatKey but not in the doc's [boat] section" for k in sorted(boat_keys) if f"`{k}`" not in boat_doc]
 
 for w in warnings:
     print(f"note: the code reads effect '{w}', which neither shipped content nor the doc mentions (internal?)")
 for e in errors:
     print(f"ERROR: {e}")
-print(f"{len(public_fx)} effects, {len(stat_fields)} stat fields checked: " + ("FAILED" if errors else "OK"))
+print(f"{len(public_fx)} effects, {len(stat_fields)} stat fields, {len(boat_keys)} boat keys checked: " + ("FAILED" if errors else "OK"))
 sys.exit(1 if errors else 0)

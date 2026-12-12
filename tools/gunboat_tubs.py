@@ -1,4 +1,4 @@
-"""Gun tub bases for the PT gunboat (drops.ini extra_boat_model=gunboat_tubs): one OBJ in the PT-109 boat ROOT frame
+"""Gun tub bases for the PT gunboat (packs/.examples/pt-gunboat, model=gunboat_tubs): one OBJ in the PT-109 boat ROOT frame
 (metres, +Y up, +Z bow, +X starboard) with a drum and a floor under each of the four added Gun Tub slots, so their guns
 sit in a tub like the stock Left/Right Turret instead of standing on the bare deck. The PT-109 hull stays visible
 (drops.ini extra_boat_hide=none). Sizes measured from the stock tub (pt-gunboat-plan note, 2026-12-06): drum r 0.62 in (8 cm wall),

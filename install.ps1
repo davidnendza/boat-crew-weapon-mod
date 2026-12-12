@@ -44,6 +44,13 @@ if (Test-Path $models) {
   New-Item -ItemType Directory -Force $mdst | Out-Null
   Copy-Item (Join-Path $models "*") $mdst -Force
 }
+# example content packs (packs\.examples\<name>, not read until moved up into packs): BoatCrewMod\packs\.examples
+$examples = Join-Path $PSScriptRoot "packs\.examples"
+if (Test-Path $examples) {
+  $edst = Join-Path $game "BoatCrewMod\packs\.examples"
+  New-Item -ItemType Directory -Force $edst | Out-Null
+  Copy-Item (Join-Path $examples "*") $edst -Recurse -Force
+}
 # sounds the mod plays itself (the chomper torpedoes' chomp and gulp): BoatCrewMod\sounds, the same way
 $sounds = Join-Path $PSScriptRoot "sounds"
 if (Test-Path $sounds) {

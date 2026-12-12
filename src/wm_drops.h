@@ -123,16 +123,19 @@ static bool g_storiesOn = true, g_lettersOn = true;
 static bool g_newsreelOn = true;                                     // drops.ini newsreel: the battle film (newsreel.h), switched while playing
 static int g_newsreelKeep = 10;                                      // drops.ini newsreel_keep: GIFs kept, oldest deleted (0 = all)
 static bool g_killMarks = true;                                      // drops.ini kill_marks: 0 hides the hull tallies (wm_kill_marks.h), kills still count
-static std::string g_cloneWanted;                                    // drops.ini extra_boat: the donor class of the extra boat (wm_boat_clone.h), TEST only
-static std::string g_extraSlotsSpec;                                // drops.ini extra_boat_slots=Name:From:x:y:z;... slots added to the extra boat, copied from its slot From (wm_boat_clone.h), TEST only
-static std::string g_extraStrip;                                    // drops.ini extra_boat_strip=Name,Name: torpedo launchers taken off the extra boat (wm_boat_clone.h), TEST only
-static std::string g_extraHide;                                     // drops.ini extra_boat_hide=Name,Name: exact names of the donor's parts hidden under the model ('none' = nothing; unset = the PT hull list) (wm_boat_clone.h), TEST only
-static std::string g_extraTitle;                                    // drops.ini extra_boat_title: the extra boat's type label on the roster card (wm_boat_clone.h), TEST only
-static std::string g_extraModel;                                    // drops.ini extra_boat_model: an OBJ in BoatCrewMod\models that replaces the extra boat's hull look (wm_boat_clone.h), TEST only
-static float g_extraHp = 1.0f;                                      // drops.ini extra_boat_hp: hull HP multiplier of the extra boat (wm_boat_clone.h), TEST only
-static float g_extraCam = 0.0f;                                     // drops.ini extra_boat_camera: battle camera zoom-out factor of the extra boat (0 = its scale)
-static float g_extraScale = 1.0f;                                   // drops.ini extra_boat_scale: size of the extra boat (wm_boat_clone.h), TEST only
-static bool g_extraGrant = false;                                   // drops.ini extra_boat_grant (wm_boat_clone.h), TEST only
+// Extra player boats (wm_boat_clone.h): [boat] blocks in packs, in read order, then the legacy drops.ini extra_boat*
+// keys (TEST, not written by the mod) as one more boat of class donor + "B". A deque: placeholders are added while
+// running, and pointers to earlier boats must stay valid.
+static std::deque<BoatDef> g_boats;
+static BoatDef g_legacyBoat;                                        // drops.ini extra_boat=<donor> and extra_boat_<key> (a [boat] key)
+static bool LegacyBoatKey(const std::string& k, const std::string& v) {
+  if (k == "extra_boat") { g_legacyBoat.donor = v; return true; }
+  if (k.compare(0, 11, "extra_boat_") != 0 || k == "extra_boat_id") return false;
+  std::string msg; int r = BoatKey(g_legacyBoat, k.substr(11), v, msg);
+  if (r == 0) return false;
+  if (r >= 2) Log("drops.ini: %s: %s", k.c_str(), msg.c_str());
+  return true;
+}
 static bool CrewVisKey(const std::string& k, const std::string& v) {
   if (k == "crew_talk") g_talkOn = atoi(v.c_str()) != 0;
   else if (k == "crew_stories") g_storiesOn = atoi(v.c_str()) != 0;
@@ -145,16 +148,7 @@ static bool CrewVisKey(const std::string& k, const std::string& v) {
   else if (k == "effect_streaks") g_streaksOn = atoi(v.c_str()) != 0;
   else if (k == "crew_marker") g_crewMarker = atoi(v.c_str()) != 0;
   else if (k == "crew_aim_line") g_crewLine = atoi(v.c_str()) != 0;
-  else if (k == "extra_boat") g_cloneWanted = v;                       // TEST only, not written to drops.ini by the mod
-  else if (k == "extra_boat_title") g_extraTitle = v;                  // TEST only
-  else if (k == "extra_boat_slots") g_extraSlotsSpec = v;              // TEST only
-  else if (k == "extra_boat_hide") g_extraHide = v;                    // TEST only
-  else if (k == "extra_boat_strip") g_extraStrip = v;                  // TEST only
-  else if (k == "extra_boat_model") g_extraModel = v;                  // TEST only
-  else if (k == "extra_boat_hp") { g_extraHp = (float)atof(v.c_str()); if (!(g_extraHp >= 0.1f && g_extraHp <= 20.0f)) g_extraHp = 1.0f; }   // TEST only
-  else if (k == "extra_boat_camera") { g_extraCam = (float)atof(v.c_str()); if (!(g_extraCam >= 0.5f && g_extraCam <= 12.0f)) g_extraCam = 0.0f; }
-  else if (k == "extra_boat_scale") { g_extraScale = (float)atof(v.c_str()); if (!(g_extraScale >= 0.5f && g_extraScale <= 6.0f)) g_extraScale = 1.0f; }   // TEST only
-  else if (k == "extra_boat_grant") g_extraGrant = atoi(v.c_str()) != 0;   // TEST only: own the extra boat for free
+  else if (LegacyBoatKey(k, v)) {}
   else return false;
   return true;
 }
@@ -198,6 +192,10 @@ static void ReadDropsText(const std::string& text, bool pack) {
       else if (l == "[affix]") { g_affixes.emplace_back(); sec = 3; }
       else if (l == "[unique]") { g_uniques.emplace_back(); sec = 4; }
       else if (l == "[item]") sec = 0;                               // a pack's own guns: read by LoadItems
+      else if (l == "[boat]") {
+        if (pack) { g_boats.emplace_back(); g_boats.back().source = g_dropsFile; sec = 5; }
+        else { sec = 0; Log("%s: a [boat] block belongs in a pack (BoatCrewMod\\packs); ignored", g_dropsFile.c_str()); }
+      }
       else { sec = 0; if (pack) Log("%s: unknown section %s; its lines are skipped", g_dropsFile.c_str(), l.c_str()); }
       continue;
     }
@@ -240,6 +238,13 @@ static void ReadDropsText(const std::string& text, bool pack) {
       else if (k == "excludes") { size_t st = 0; while (st <= v.size()) { size_t c = v.find(',', st); if (c == std::string::npos) c = v.size(); std::string nm = Trim(v.substr(st, c - st)); if (!nm.empty()) a.excludes.push_back(nm); st = c + 1; } }
       else { Op tmp; if (ParseOpKey(k, &tmp)) a.ops.push_back({ k, v }); else Log("%s: unknown affix key '%s'", g_dropsFile.c_str(), k.c_str()); }
     } else if (sec == 4) UniqueKey(g_uniques.back(), k, v);
+    else if (sec == 5) {
+      BoatDef& d = g_boats.back(); std::string msg;
+      int r = BoatKey(d, k, v, msg);
+      if (r == 1 && k == "model") d.model = PackAsset(d.model, "models");   // g_packDir is set only while this file is read
+      if (r == 0) Log("%s: unknown boat key '%s'", g_dropsFile.c_str(), k.c_str());
+      else if (r >= 2) Log("%s: boat key %s: %s", g_dropsFile.c_str(), k.c_str(), msg.c_str());
+    }
   }
 }
 // Same rules as the clean-up at the end of LoadDrops: an entry failing them is dropped there.
@@ -286,6 +291,30 @@ static void LoadPacks() {
   }
   g_dropsFile = "drops.ini";
 }
+// After packs and drops.ini: drop unusable [boat] blocks and repeated ids (the first in read order wins: packs, then the
+// legacy drops.ini boat), then log every boat.
+static void FinishBoats() {
+  if (!g_legacyBoat.donor.empty()) {
+    g_legacyBoat.cls = g_legacyBoat.donor + "B"; g_legacyBoat.source = "drops.ini (extra_boat keys)";
+    g_boats.push_back(g_legacyBoat);
+  }
+  for (size_t i = 0; i < g_boats.size(); ) {
+    const BoatDef& d = g_boats[i];
+    std::string why = BoatBlockProblem(d);
+    for (size_t j = 0; why.empty() && j < i; j++) if (SameText(g_boats[j].cls, d.cls)) why = "repeats the id of an earlier boat (" + g_boats[j].source + ")";
+    if (why.empty()) { i++; continue; }
+    Log("%s: [boat] '%s' not used: %s", d.source.c_str(), d.cls.c_str(), why.c_str());
+    g_boats.erase(g_boats.begin() + i);
+  }
+  for (const BoatDef& d : g_boats) {
+    std::string slots; for (const XtSpec& x : d.slots) slots += (slots.empty() ? "" : ", ") + x.name;
+    char cam[32]; if (d.cam > 0) snprintf(cam, sizeof cam, "x%.2f", d.cam); else snprintf(cam, sizeof cam, "(follows scale)");
+    Log("boats: %s from %s: copy of %s, title '%s', model %s, hide %s, strip %s, %d added slots%s%s, hp x%.2f, scale x%.2f, camera %s, overboard %.2f",
+        d.cls.c_str(), d.source.c_str(), d.donor.c_str(), d.title.empty() ? "(stock)" : d.title.c_str(), d.model.empty() ? "(none)" : d.model.c_str(),
+        !d.hide.empty() ? d.hide.c_str() : d.model.empty() ? "-" : SameText(d.donor, "PT-109") ? "(the PT-109 hull list)" : "(nothing)",
+        d.strip.empty() ? "-" : d.strip.c_str(), (int)d.slots.size(), slots.empty() ? "" : ": ", slots.c_str(), d.hp, d.scale, cam, d.overboard);
+  }
+}
 static void LoadDrops() {
   std::string path = g_folder + "\\drops.ini", def = kDefaultDrops, text;
   size_t c0 = def.find("\n[template]") + 1;                          // [drops] and the header before, the built-in blocks after
@@ -305,6 +334,7 @@ static void LoadDrops() {
   int replaced = DropEarlier(g_templates, t0) + DropEarlier(g_affixes, a0) + DropEarlier(g_uniques, u0);
   Log("drops.ini: %d templates, %d affixes, %d uniques of your own (%d replace built-in or pack ones)", (int)(g_templates.size() - t0),
       (int)(g_affixes.size() - a0), (int)(g_uniques.size() - u0), replaced);
+  FinishBoats();
   LoadUnusual();
   for (size_t i = 0; i < g_uniques.size(); ) { if (g_uniques[i].name.empty() || (g_uniques[i].base.empty() && g_uniques[i].builtFrom.empty()) || g_uniques[i].ops.empty()) g_uniques.erase(g_uniques.begin() + i); else i++; }
   for (Affix& a : g_affixes)                                          // a copy the file kept (no backup, no write) stays off

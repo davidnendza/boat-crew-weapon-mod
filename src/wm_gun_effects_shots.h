@@ -327,6 +327,7 @@ static void GfxBattleChange(bool had) {
     line("sure-footed", [](const std::string& n, const GfxStats& s) { char b[300]; if (!s.stacks) return std::string();
       snprintf(b, sizeof b, "'%s' %d stacking hits", n.c_str(), s.stacks); return std::string(b); });
     if (g_steadyPeak > 0) { snprintf(b, sizeof b, "sure-footed, last battle: at most %.1f stacks; %d hits on your crew while steady, %d of them braced", g_steadyPeak, g_steadyHits, g_steadyBraced); Log("%s", b); }
+    if (g_bigHits > 0) { BoatDef* lb = LiveBoat(); snprintf(b, sizeof b, "boat pack, last battle: %d hits on the crew, %d kept off the overboard roll (%s overboard=%.2f)", g_bigHits, g_bigBraced, lb ? lb->cls.c_str() : "?", lb ? lb->overboard : 1.0f); Log("%s", b); }
     line("frugal", [](const std::string& n, const GfxStats& s) { char b[300]; if (!s.shots) return std::string();
       snprintf(b, sizeof b, "'%s' %d of %d shots used no ammo", n.c_str(), s.freeShots, s.shots); return std::string(b); });
     line("kick", [](const std::string& n, const GfxStats& s) { char b[300]; if (!s.kicks) return std::string();
@@ -339,7 +340,7 @@ static void GfxBattleChange(bool had) {
   }
   g_gfxCache.clear(); g_gfxSoundAt.clear(); g_gfxStats.clear(); g_marks.clear(); g_salvo.clear(); g_salvoShots.clear(); g_gfxFragTypes.clear(); g_brittle.clear(); g_brittleAt = 0;
   g_spills.clear(); g_spilled.clear(); g_gfxKillSeen.clear(); g_vetDeadSeen.clear(); g_vetSeenCh.clear(); g_hitLastMount = g_hitLastCe = nullptr;
-  g_steadyStacks = g_steadyPer = g_steadyPeak = 0; g_steadyCap = g_steadyBraced = g_steadyHits = 0;
+  g_steadyStacks = g_steadyPer = g_steadyPeak = 0; g_steadyCap = g_steadyBraced = g_steadyHits = 0; g_bigHits = g_bigBraced = 0;
   memset(g_gfxLines, 0, sizeof g_gfxLines);
 }
 static void SafeGfxBattleChange(bool had) {

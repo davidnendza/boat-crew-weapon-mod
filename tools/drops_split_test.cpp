@@ -189,6 +189,37 @@ int main(int argc, char** argv) {
     CHECK(Migrate(re.out).out == re.out, "commented-out Rapid: a second start changes nothing" + tag);
   }
 
+  printf("-- [boat] blocks (BoatKey, ParseXtSpecs, BoatIdOk)\n");
+  {
+    std::vector<XtSpec> v; std::string sk;
+    CHECK(ParseXtSpecs("Tub A:Left Turret:-1.5:0.9:-2; Tub B:-:0:0:0", v, sk) && v.size() == 1 && v[0].from == "Left Turret" && v[0].z == -2.0f && !sk.empty(),
+          "slots: one good entry, a move ('-') skipped");
+    v.clear(); sk.clear();
+    CHECK(ParseXtSpecs("A:L:1:2:3;A:R:1:2:3;B:L:1:2:30;C:L:x:2:3;D:R:1:2:3:90", v, sk) && v.size() == 2 && v[1].name == "D",
+          "slots: repeated name, out of range and bad number skipped; a 6th field is ignored");
+    for (const char* ok : { "PT-109B", "PT-Brig", "abc", "X12345678901234567890123" }) CHECK(BoatIdOk(ok), std::string("id allowed: ") + ok);
+    for (const char* bad : { "", "PT", "123", "PT 109", "PT_109", "PT-109`B", "X123456789012345678901234" }) CHECK(!BoatIdOk(bad), std::string("id refused: '") + bad + "'");
+    BoatDef d; std::string msg;
+    CHECK(BoatKey(d, "id", "PT-Brig", msg) == 1 && d.cls == "PT-Brig", "id set");
+    CHECK(BoatKey(d, "id", "bad id", msg) == 2 && d.cls == "PT-Brig" && !msg.empty(), "a bad id is refused and the earlier one kept");
+    CHECK(BoatKey(d, "donor", "PT-109", msg) == 1 && BoatBlockProblem(d).empty(), "id + donor is a usable block");
+    CHECK(BoatKey(d, "hp", "2.5", msg) == 1 && d.hp == 2.5f, "hp 2.5");
+    CHECK(BoatKey(d, "hp", "50", msg) == 2 && d.hp == 1.0f, "hp 50 is out of range: default 1");
+    CHECK(BoatKey(d, "scale", "abc", msg) == 2 && d.scale == 1.0f, "scale abc: default 1");
+    CHECK(BoatKey(d, "camera", "2.5", msg) == 1 && d.cam == 2.5f, "camera 2.5");
+    CHECK(BoatKey(d, "camera", "0.1", msg) == 2 && d.cam == 0.0f, "camera 0.1: default 0 (follow scale)");
+    CHECK(BoatKey(d, "overboard", "0.05", msg) == 1 && d.overboard == 0.05f, "overboard 0.05");
+    CHECK(BoatKey(d, "overboard", "2", msg) == 2 && d.overboard == 1.0f, "overboard 2: default 1");
+    CHECK(BoatKey(d, "model", "..\\evil", msg) == 2 && d.model.empty(), "model outside BoatCrewMod refused");
+    CHECK(BoatKey(d, "model", "pirate_hull", msg) == 1 && d.model == "pirate_hull", "model set");
+    CHECK(BoatKey(d, "slots", "Turret Port 1:Left Turret:-1.3:0.9:0.5;bad", msg) == 2 && d.slots.size() == 1, "slots: usable entries kept, the bad one named");
+    CHECK(BoatKey(d, "grant", "1", msg) == 3 && !msg.empty(), "grant is read and ignored with a note");
+    CHECK(BoatKey(d, "colour", "red", msg) == 0, "unknown key");
+    BoatDef e; CHECK(!BoatBlockProblem(e).empty(), "a block without id is refused");
+    e.cls = "pt-109"; e.donor = "PT-109"; CHECK(!BoatBlockProblem(e).empty(), "id equal to the donor (any case) is refused");
+    CHECK(SameText("PT-109B", "pt-109b") && !SameText("PT-109B", "PT-109"), "SameText");
+  }
+
   if (g_fails.empty()) { printf("ALL CHECKS PASSED\n"); return 0; }
   printf("%d CHECKS FAILED:\n", (int)g_fails.size());
   for (const std::string& f : g_fails) printf("  %s\n", f.c_str());

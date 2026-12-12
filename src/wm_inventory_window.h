@@ -109,6 +109,22 @@ static void* EngagementInstance() {
   if (f) il2cpp_field_static_get_value(f, &v);
   return v;
 }
+// The battle HUD labels its torpedo keys only in its Start (TorpedoManagerUI.setKeys 0x180763DA0, from the boat selected
+// then): a session that began on a boat without torpedoes (the PT gunboat) left Q/Z/E/C reading the prefab's 'A' on
+// every boat after it (12-11). Labelled again for each battle's boat.
+static void RefreshTorpedoKeys() {
+  static void *f = nullptr, *m = nullptr; static bool tried = false;
+  if (!tried) { tried = true; void* k = FindClass("Core", "TorpedoManagerUI"); f = k ? il2cpp_class_get_field_from_name(k, "instance") : nullptr; m = k ? FindMethod(k, "setKeys", 0) : nullptr;
+                if (!f || !m) Log("torpedo keys: TorpedoManagerUI lookups failed (%p %p); labels stay as the HUD set them", f, m); }
+  void* ui = nullptr; if (f) il2cpp_field_static_get_value(f, &ui);
+  if (ui && m) { Invoke(m, ui); DLog("torpedo keys: labels set again for this battle's boat"); }
+}
+static void TorpedoKeysWatch() {                                     // its own battle check: MissionWatch is off with uses=0
+  static void* seen = nullptr; void* eng = EngagementInstance();
+  if (eng == seen) return;
+  seen = eng;
+  if (eng) RefreshTorpedoKeys();
+}
 static void MissionWatch(void* manager) {
   (void)manager;
   void* eng = EngagementInstance();
