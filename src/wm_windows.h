@@ -400,6 +400,13 @@ static void OptionsWindow(int type, Vec2 mouse) {
 
 // What's New: the README's change lists, shortened, newest first. Keep the secret tier out of it, as out of the README.
 static const char* kChangelog =
+  "## 0.9.15 - Boat packs\n"
+  "- Boat packs: a content pack can add a whole player boat, a copy of one of the stock boats with its own name, look, size, hull strength and extra gun slots. Single player only for now. The guide is docs/BOAT-PACKS.md on GitHub.\n"
+  "- Two boats come with the mod, switched on: the PT Gunboat (side torpedo tubes off, four extra gun tubs) and the Pirate Brig (a 1.5x brig hull with four broadside guns).\n"
+  "- PACKS tab here in Mod Options: switch each pack on or off. It applies at the next game start and stays as set when you update the mod.\n"
+  "- Example gun pack in BoatCrewMod\\packs\\.examples\\dragon-guns: the Dragon Cannon with its own model and sound. Copy it into BoatCrewMod\\packs to try it.\n"
+  "- Fix: some timed checks stopped working once Windows had been running for about 25 days.\n"
+  "- Co-op: 0.9.15 does not sync with 0.9.14, so everyone needs 0.9.15.\n\n"
   "## 0.9.14 - Content packs\n"
   "- Content packs: share guns, effects and Uniques as a file or folder in BoatCrewMod\\packs. A pack can add new guns, loot templates, effects and Uniques, and a folder pack can bring its own models and sounds. Drop a pack in to install it, delete it to remove it. The README has the details.\n"
   "- A small drops.ini: the mod's built-in templates, effects and Uniques are now read from the mod itself, so drops.ini holds only your settings and the blocks you wrote or changed. A backup is made first; your settings, changed blocks and comments stay.\n"

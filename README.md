@@ -1,4 +1,4 @@
-# Boat Crew Weapon Mod 0.9.14
+# Boat Crew Weapon Mod 0.9.15
 
 **Random gun loot, new WW2 guns, tougher enemies and a crew with a story.**
 
@@ -482,6 +482,21 @@ untested in co-op. Each part can be switched off; see the co-op warning below.
 
 ## Changes
 
+- **0.9.15, boat packs:**
+  - **Boat packs:** a content pack can add a whole player boat with a `[boat]` block: a copy of one of the stock boats
+    with its own name, look, size, hull strength and extra gun slots. Several can be in the roster at once. Single
+    player only for now. How to make one is in
+    [docs/BOAT-PACKS.md](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/BOAT-PACKS.md).
+  - **Two boats come with the mod, switched on:** the PT Gunboat (a PT-109 with its side torpedo tubes off and four
+    extra gun tubs) and the Pirate Brig (a 1.5x brig hull with four broadside guns and a tougher hull).
+  - **PACKS tab in Mod Options:** switch each pack on or off; it applies at the next game start and stays as set when
+    you update the mod (`packs_off=` in `drops.ini`). A pack's `[pack]` block with `description=` shows on its note
+    card.
+  - **Example gun pack:** `BoatCrewMod\packs\.examples\dragon-guns`, the Dragon Cannon with its own model and shot
+    sound, found copies of it, an effect and a Unique. It is not switched on; copy it into `BoatCrewMod\packs` to
+    try it.
+  - **Fix:** some of the mod's timed checks stopped working once Windows had been running for about 25 days.
+  - **Co-op:** 0.9.15 does not sync with 0.9.14, so everyone needs 0.9.15.
 - **0.9.14, content packs:**
   - **Content packs:** share guns, effects and Uniques as a file or folder in `BoatCrewMod\packs`, with no change to
     the mod itself. A pack can add new guns (`[item]`), loot templates, effects and Uniques, and a folder pack can
