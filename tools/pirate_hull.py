@@ -1,6 +1,6 @@
-"""Pirate ship look for the extra boat (drops.ini extra_boat_model=pirate_hull): one OBJ in the PT-109 boat ROOT frame
+"""Pirate ship look for the extra boat (packs/.examples/pirate-brig, model=pirate_hull): one OBJ in the PT-109 boat ROOT frame
 (metres, +Y up, +Z bow, +X starboard), sized to the PT-109's footprint (24 x 6.2 m, crew deck at y 1.1) so the game's
-colliders, float points and crew deck still fit it; the mod scales the whole boat (extra_boat_scale, 1.5 = 36 m).
+colliders, float points and crew deck still fit it; the mod scales the whole boat ([boat] scale, 1.5 = 36 m).
 
 Kept clear of the PT-109's gun slots (Utility z 8.3, Main Gun Fore z 6.4, rockets x +-1.9 z 2.3, turrets (1.3, 0.5) and
 (-0.8, -4.9), Main Gun Aft z -10.3): two masts (a brig) at z 3.2 and -1.6 with their shroud feet off the tubes and racks, sails start 5.5 m up; the rail is

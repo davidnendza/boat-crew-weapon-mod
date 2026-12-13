@@ -439,10 +439,23 @@ static void Hooked_CrewHit(void* self, bool hit, float d, void* mi) {
   CrewHitCall(self, hit, d, mi);
   if (pre.on) SafeCrewLogPost(self, d, ra, crsp, &pre);
 }
+// A boat pack's overboard= (12-11: the 1.5x brig and the destroyer drew fire from big guns and blasts emptied the deck):
+// only that share of the hits on the live pack boat's crew keep their overboard rolls.
+static int g_bigHits = 0, g_bigBraced = 0;
+static bool BigBoatBrace(void* self, float keep) {
+  void* mgr = *(void**)((char*)self + g_oCmMgr);
+  if (!mgr || *(void**)((char*)mgr + g_oMgrEnt) != g_gfxCraft) return false;
+  g_bigHits++;
+  if (Rand01() < keep) return false;
+  g_bigBraced++;
+  return true;
+}
 static void CrewHitCall(void* self, bool hit, float d, void* mi) {
-  if (!(d > 3.0f) || !g_gfxCrewOn || g_gfxFaults < 0 || g_steadyStacks <= 0) { g_crewHitOrig(self, hit, d, mi); return; }
+  BoatDef* live = g_gfxCraft ? BoatOfCraft(g_gfxCraft) : nullptr;
+  float keep = live ? live->overboard : 1.0f;
+  if (!(d > 3.0f) || !g_gfxCrewOn || g_gfxFaults < 0 || (g_steadyStacks <= 0 && keep >= 1.0f)) { g_crewHitOrig(self, hit, d, mi); return; }
   bool brace = false;
-  __try { brace = SteadyBrace(self, d); }
+  __try { bool s = g_steadyStacks > 0 && SteadyBrace(self, d), b = keep < 1.0f && BigBoatBrace(self, keep); brace = s || b; }   // both run, so both summaries count
   __except (GfxCrewFilter(GetExceptionInformation())) { brace = false; }
   if (!brace) { g_crewHitOrig(self, hit, d, mi); return; }
   float saved = 0.02f; il2cpp_field_static_get_value(g_fOverboard, &saved);

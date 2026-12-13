@@ -16,16 +16,31 @@ A pack is either:
 Every `.ini` file is read in name order (`packs\a.ini`, then `packs\big-guns\guns.ini`, then `packs\c.ini`), after the
 mod's built-in blocks and before your own `drops.ini`. A pack holds blocks.
 A block starts with a line like `[affix]` and runs until the next such line (the log calls a block a section). There
-are four kinds:
+are five kinds:
 
 - `[item]`: a new gun of the pack's own, which players can fit in the refit screen like the mod's own guns.
 - `[template]`: a gun or torpedo a random drop can be built from.
 - `[affix]`: one random effect a found gun or torpedo can roll.
 - `[unique]`: a named gun with fixed effects, a gold name and gold paint.
+- `[boat]`: a new player boat, a copy of one of the stock boats. See [`[boat]`](#boat) and the guide
+  [Making boat packs](BOAT-PACKS.md).
 
-The blocks are read exactly like the same blocks in `drops.ini`. Lines that start with `#` or `;` are comments.
+The first four are read exactly like the same blocks in `drops.ini`; `[boat]` works only in a pack. Lines that start
+with `#` or `;` are comments.
 `[drops]` settings in a pack are ignored (with a log line); settings belong in your own `drops.ini`. Any other block
 name is logged as unknown and its lines are skipped.
+
+Players switch packs on and off in the PACKS tab of Mod Options. That writes `packs_off=` under `[drops]` in their
+`drops.ini`: a comma list of the packs that are off, each a folder name or a loose file's name
+(`packs_off=big-guns,example.ini`). A pack that is off is not read at all, from the next start. A new pack starts on.
+
+To tell players what your pack does, add a `[pack]` block with a `description=` line to any of its files. The PACKS tab
+shows it on the note card of the pack's row (about 280 characters fit; more `description=` lines are joined):
+
+```ini
+[pack]
+description=Four Bofors variants for the PT boats, with their own models and a heavier shot sound.
+```
 
 A few words used on this page:
 
@@ -241,6 +256,36 @@ stay).
 
 A Unique is dropped at load if it has no name, no edit line, or neither `base` nor `built_from`. The log has the same
 `is missing a required key` line as for an affix. Any other unknown key logs `<file>: unknown unique key 'k'`.
+
+### `[boat]`
+
+Test feature. A new player boat: a copy of one of the six stock boats (its donor) with a class of its own, listed next
+to the stock boats. The roster gives it to you for free. The copy keeps the donor's crew deck, so the donor also picks
+where the crew can walk. Only packs can add boats; a `[boat]` block in `drops.ini` is ignored. Pack boats are for single
+player (co-op is not supported). The guide [Making boat packs](BOAT-PACKS.md) explains each key, the model, placing
+gun slots, testing and save safety, with the stock boats' slot names and positions.
+
+| Key | What it does |
+| --- | --- |
+| `id` | Required. The boat's class and save name: 3 to 24 letters, digits or `-`, with at least one letter. **Never rename it** once a save has the boat. It must not be a stock class. If two blocks use one id (any case), the first one read counts. |
+| `donor` | Required. The stock boat it copies, by class: `PT-109`, `PT-6`, `PT-20`, `PT-95`, `PT-658` or `PC-461`. |
+| `title` | The type label on the roster card and the crew screen header. |
+| `model` | An `.obj` hung on the copy, in the boat's own frame (see [Making the model](BOAT-PACKS.md#making-the-model)). `<model>_silhouette.png` next to it (512x171, white shape in alpha) becomes the picture on the roster card and the crew screen header. No model, no picture. |
+| `hide` | Comma-separated exact names (same capitals) of donor parts hidden under the model. Works only when the model loads. `none` hides nothing. Unset on a PT-109 copy with a model hides the PT hull and deck dressing; unset on another donor hides nothing. |
+| `strip` | Comma-separated object names of torpedo launchers or depth charge racks taken off the copy. On the PT-658 these differ from the save names. |
+| `slots` | New gun slots: `Name:From:x:y:z;...`. Each is a copy of the donor slot whose object name is `From` (such as `Left Turret`, not its save name `Turret Slot Left`), at x, y, z metres in the boat's frame before `scale` (-20 to 20). Names must be new, also against the donor's save names; **never rename one**, saved guns are kept by slot name. |
+| `hp` | Hull HP multiplier, 0.1 to 20. Default 1. |
+| `scale` | Size of the whole boat, 0.5 to 6. Default 1. Crew stay normal size. |
+| `camera` | Battle camera zoom-out, 0.5 to 12. Default: the `scale`. |
+| `overboard` | Share of hits (direct hits and blasts) that can still throw a crew member of this boat overboard, 0 to 1 (0.05 = one hit in 20). Default 1, the game's own. A big boat draws fire from big guns, and the blasts can empty its deck. |
+
+A number out of range logs a line and uses the default. Each boat logs a `boats: <id> from <file>: ...` line at start,
+and `extra boat: registered <id> ...` (or `REFUSED: ...` with the reason) once the game has its boats.
+
+A save stores a pack boat as its donor plus the key `MOD_BOAT=<id>`. If you remove the pack, the boat comes back as a
+plain copy of its donor titled `<id> (pack missing)`, so the save keeps it; the save keeps the added slots' gun choices
+while the pack is missing (seen for a boat that was not sailed). Without the mod, each pack boat loads as one more copy
+of its donor (not tested).
 
 ## Models and sounds
 
@@ -678,7 +723,9 @@ fx.set.killAmmo=0.5
 
 ## A folder pack example: a new gun with its own model and sound
 
-A pack that adds one gun, makes found copies of it drop, and adds a Unique built on it. Lay it out like this:
+A pack that adds one gun, makes found copies of it drop, and adds a Unique built on it. The mod ships it, ready to
+try, in `BoatCrewMod\packs\.examples\dragon-guns` (with a `[pack]` description and an `[affix]` too). That copy is
+never read: copy the folder to `BoatCrewMod\packs\dragon-guns` and restart the game to use it. Lay it out like this:
 
 ```
 BoatCrewMod\packs\dragon-guns\

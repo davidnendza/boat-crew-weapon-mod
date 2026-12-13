@@ -160,8 +160,9 @@ static void KmSync() {                                                 // game t
 static void KillMarksAttach(void* slot) {
   g_kmStep = "kill marks: setup";
   if (!KmApi()) return;
-  // the extra boat with a model of its own: its donor hull (where the marks hang) is hidden under the model
-  if (g_cloneCraft && !g_extraModel.empty() && IsUnder(Invoke(m_getTransform, slot), Invoke(m_getTransform, g_cloneCraft))) return;
+  // an extra boat with a model over the PT hull list: its donor hull (where the marks hang) is hidden under the model
+  // (unless [boat] hide picks the parts)
+  if (const BoatDef* d = g_boats.empty() ? nullptr : BoatUnder(Invoke(m_getTransform, slot))) if (!d->model.empty() && UsesPtHideList(*d)) return;
   g_kmStep = "kill marks: prune";
   for (auto it = g_kmLive.begin(); it != g_kmLive.end();) {            // boats gone with their scene
     if (Alive(it->slot) && Alive(it->go)) { ++it; continue; }

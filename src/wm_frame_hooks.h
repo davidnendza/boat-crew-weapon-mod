@@ -18,6 +18,7 @@ static void Hooked_PMLateUpdate(void* self, void* method) {
     __try { MissionWatch(self); }
     __except (EXCEPTION_EXECUTE_HANDLER) { Log("fault in the mission watcher; missions are not counted for the rest of this session"); g_missionFaults = -1; }
   }
+  if (g_ready) { static int tkFaults = 0; if (tkFaults < 3) { __try { TorpedoKeysWatch(); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++tkFaults >= 3) Log("torpedo keys: faults; off"); } } }
   if (g_ready && g_chainFaults >= 0) {
     __try { ChainScan(self); }
     __except (FaultFilter("chaining shots", GetExceptionInformation())) { g_chainFaults = -1; }

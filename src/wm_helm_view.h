@@ -92,7 +92,10 @@ static void HvTick() {
   if (!ak) return;                                                     // under a kill cam the camera is still placed: it runs after and wins
   void* head = *(void**)((char*)r->member + g_hv.headEnd); if (!UnityAlive(head)) return;
   V3 eye = GetV3(g_hv.trPos, head);
-  V3 f = GetV3(m_crewTrFwd, Invoke(g_hv.compTr, r->member)); float fl = sqrtf(f.x * f.x + f.z * f.z);
+  void* crewTr = Invoke(g_hv.compTr, r->member);
+  // A scaled boat pack (scale=1.5) scales its helm wheel but not the crew: lift the eye by the same factor above the feet.
+  if (BoatDef* b = LiveBoat()) if (b->scale > 1.01f && crewTr) { float feet = GetV3(g_hv.trPos, crewTr).y; eye.y = feet + (eye.y - feet) * b->scale; }
+  V3 f = GetV3(m_crewTrFwd, crewTr); float fl = sqrtf(f.x * f.x + f.z * f.z);
   if (fl < 0.2f) return;
   f = { f.x / fl, 0, f.z / fl };
   float nx = 0, ny = 0; HWND w = GameInForeground() ? GetForegroundWindow() : nullptr; RECT rc; POINT p;  // cursor offset from the game window's centre, -1..1

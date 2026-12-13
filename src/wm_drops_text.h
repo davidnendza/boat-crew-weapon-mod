@@ -545,3 +545,85 @@ static void MigrateDropsText(std::string& text, bool strip, DropsMigration& m) {
   m.stripped = StripDefaults(text, all, m.kept, m.dups, m.heads);
   if (m.stripped || m.heads) AddDefaultsPointer(text, nl);
 }
+
+// ---- [boat] blocks in packs (wm_drops.h reads them, wm_boat_clone.h builds the boats). One record per extra player boat:
+// a runtime copy of a stock boat (donor) with a class of its own (id; the save identity, never rename it).
+struct XtSpec { std::string name, from; float x, y, z; };             // an added slot: Name copied from the boat's slot From, root frame
+struct BoatDef {
+  std::string cls, donor, title, model, hide, strip, source;          // model: as PackAsset resolved it at parse time; source: the file
+  std::vector<XtSpec> slots;
+  float hp = 1, cam = 0, scale = 1, overboard = 1;                   // overboard: share of blast overboard rolls its crew keep
+  bool placeholder = false;                                           // made at load for a saved boat whose pack is gone
+  // runtime (wm_boat_clone.h)
+  void *craft = nullptr, *stock = nullptr, *nav = nullptr, *sprite = nullptr;
+  bool spriteTried = false, refused = false;
+  float camMax = 0;
+};
+static bool SameText(const std::string& a, const std::string& b) {   // case-insensitive
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false;
+  return true;
+}
+// id: 3-24 characters of A-Z a-z 0-9 '-', at least one letter (it becomes a class name and a save value)
+static bool BoatIdOk(const std::string& id) {
+  if (id.size() < 3 || id.size() > 24) return false;
+  bool letter = false;
+  for (char ch : id) { if (isalpha((unsigned char)ch)) letter = true; else if (!isdigit((unsigned char)ch) && ch != '-') return false; }
+  return letter;
+}
+// slots=Name:From:x:y:z;... (metres, |n| <= 20). An entry with From '-', a bad number or a repeated name is skipped
+// (listed in `skipped`). Returns whether any entry was usable.
+static bool ParseXtSpecs(const std::string& spec, std::vector<XtSpec>& out, std::string& skipped) {
+  auto trim = [](const std::string& s) { size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t"); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); };
+  size_t at = 0, n0 = out.size();
+  while (at <= spec.size()) {
+    size_t end = spec.find(';', at); if (end == std::string::npos) end = spec.size();
+    std::string item = trim(spec.substr(at, end - at)); at = end + 1;
+    if (item.empty()) continue;
+    std::vector<std::string> f; size_t p = 0;
+    while (true) { size_t q = item.find(':', p); f.push_back(trim(item.substr(p, q == std::string::npos ? std::string::npos : q - p))); if (q == std::string::npos) break; p = q + 1; }
+    bool ok = (f.size() == 5 || f.size() == 6) && !f[0].empty() && !f[1].empty() && f[1] != "-";   // a 6th field (yaw) is ignored here
+    float n[3] = {};
+    for (int i = 0; ok && i < 3; i++) { char* e = nullptr; n[i] = strtof(f[2 + i].c_str(), &e); ok = !f[2 + i].empty() && e && *e == 0 && n[i] >= -20 && n[i] <= 20; }
+    for (size_t i = 0; ok && i < out.size(); i++) if (out[i].name == f[0]) ok = false;
+    if (!ok) { skipped += " '" + item + "'"; continue; }
+    out.push_back({ f[0], f[1], n[0], n[1], n[2] });
+  }
+  return out.size() > n0;
+}
+// One key of a [boat] block. Returns 0 for an unknown key, 1 when set, 2 when the value is refused (the default stays)
+// and 3 for a key that is read but does nothing; `msg` says why for 2 and 3. model is stored as given: the caller
+// resolves it against the pack folder.
+static int BoatKey(BoatDef& d, const std::string& k, const std::string& v, std::string& msg) {
+  auto num = [&](float& out, float lo, float hi, float def) {
+    char* e = nullptr; float x = strtof(v.c_str(), &e);
+    if (v.empty() || !e || *e || !(x >= lo && x <= hi)) { out = def; char b[96]; snprintf(b, sizeof b, "'%s' is not a number from %g to %g; %g is used", v.c_str(), lo, hi, def); msg = b; return 2; }
+    out = x; return 1;
+  };
+  msg.clear();
+  if (k == "id") { if (!BoatIdOk(v)) { msg = "'" + v + "' is not 3-24 letters, digits or '-' with a letter"; return 2; } d.cls = v; }
+  else if (k == "donor") d.donor = v;
+  else if (k == "title") d.title = v;
+  else if (k == "model") { if (!v.empty() && !SafeAssetName(v)) { msg = "'" + v + "' is not a file name inside BoatCrewMod"; return 2; } d.model = v; }
+  else if (k == "hide") d.hide = v;
+  else if (k == "strip") d.strip = v;
+  else if (k == "slots") {
+    std::string skipped; d.slots.clear();
+    ParseXtSpecs(v, d.slots, skipped);
+    if (!skipped.empty()) { msg = "slots skipped (not Name:From:x:y:z, or a repeated name):" + skipped; return 2; }
+  }
+  else if (k == "hp") return num(d.hp, 0.1f, 20.0f, 1.0f);
+  else if (k == "scale") return num(d.scale, 0.5f, 6.0f, 1.0f);
+  else if (k == "camera") return num(d.cam, 0.5f, 12.0f, 0.0f);
+  else if (k == "overboard") return num(d.overboard, 0.0f, 1.0f, 1.0f);
+  else if (k == "grant") { msg = "grant is no longer needed; the roster grants new boats"; return 3; }
+  else return 0;
+  return 1;
+}
+// Why a finished [boat] block cannot be used ("" = it can).
+static std::string BoatBlockProblem(const BoatDef& d) {
+  if (d.cls.empty()) return "no usable id=";
+  if (d.donor.empty()) return "no donor=";
+  if (SameText(d.cls, d.donor)) return "id is the donor's class";
+  return "";
+}

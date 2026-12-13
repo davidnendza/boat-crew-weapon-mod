@@ -44,6 +44,19 @@ if (Test-Path $models) {
   New-Item -ItemType Directory -Force $mdst | Out-Null
   Copy-Item (Join-Path $models "*") $mdst -Force
 }
+# example content packs: BoatCrewMod\packs\.examples (templates, never read) and BoatCrewMod\packs\<name> (active)
+$examples = Join-Path $PSScriptRoot "packs\.examples"
+if (Test-Path $examples) {
+  $edst = Join-Path $game "BoatCrewMod\packs\.examples"
+  New-Item -ItemType Directory -Force $edst | Out-Null
+  Copy-Item (Join-Path $examples "*") $edst -Recurse -Force
+  # the example boats (a folder with a boat.ini) also go live in packs\<name>, but only when missing: a pack the player
+  # changed is kept. The example gun pack stays a template only
+  Get-ChildItem $examples -Directory | Where-Object { Test-Path (Join-Path $_.FullName "boat.ini") } | ForEach-Object {
+    $live = Join-Path $game "BoatCrewMod\packs\$($_.Name)"
+    if (-not (Test-Path $live)) { Copy-Item $_.FullName $live -Recurse }
+  }
+}
 # sounds the mod plays itself (the chomper torpedoes' chomp and gulp): BoatCrewMod\sounds, the same way
 $sounds = Join-Path $PSScriptRoot "sounds"
 if (Test-Path $sounds) {

@@ -1,27 +1,26 @@
-// TEST: an extra player boat, off unless drops.ini has extra_boat=<donor class, e.g. PT-109> (a fragment of
-// weaponmod.cpp, included in order, not standalone). Milestone 1 of new player boats: a runtime copy of the donor
-// with a class of its own (donor + "B", e.g. PT-109B), listed next to the six stock boats.
+// Extra player boats: [boat] blocks in content packs (wm_drops.h, g_boats), plus the TEST drops.ini extra_boat=<donor>
+// keys as one more boat of class donor + "B" (a fragment of weaponmod.cpp, included in order, not standalone). Each boat
+// is a runtime copy of a stock boat (its donor) with a class of its own (its id), listed next to the six stock boats.
 //
 // Every way the game picks the player's boat (campaign load, the owned-boat roster, waves, the co-op host) looks it up
-// in GameManager.instance.playerCrafts (List<NavigableCraft>) by CustomCollection.collectionClass. The copy is ADDED
+// in GameManager.instance.playerCrafts (List<NavigableCraft>) by CustomCollection.collectionClass. Each copy is ADDED
 // to that list with its own class and GameObject name ("PT-109B Player"); the stock boat stays and stays usable.
-// - Ownership: extra_boat_grant=1 runs what the boat shop runs after a purchase (selectCraft, initCraft, addCraft),
-//   free, once per campaign that does not own the boat yet.
+// - Ownership: BoatTypeRosterFillMissing gives every registered class to the player for free (no grant of our own).
 // - Loadout screen: its showroom boat is the donor's (picked by EntityType), so CraftCustomizationManager.Awake is
-//   hooked and relabels it with the extra class for a visit while the copy is the selected boat.
-// - Saves: wm_hull_camo.h's getParameters hook saves the extra class as the donor class plus CustomParameter_MOD_BOAT,
+//   hooked and relabels it with the copy's class for a visit while a copy is the selected boat.
+// - Saves: wm_hull_camo.h's getParameters hook saves a copy's class as its donor class plus CustomParameter_MOD_BOAT,
 //   so a game without the mod loads a stock boat; the setDataBlock detour below turns a loaded owned-boat entry (a data
-//   proxy, "Proxy CollectionObject ...") back into the extra class and never renames a live boat.
-// The copy is made from an inactive stock boat (an active one is switched off for the copy and back on), so none of
-// its Awake/OnEnable runs before the game selects it. Instantiate(original, parent) is stripped from this build, so the
-// copy is moved next to the stock boat afterwards.
-static void* g_cloneGm = nullptr;                                     // the GameManager the copy was added to
-static void* g_cloneCraft = nullptr, *g_cloneStock = nullptr;
-static int g_cloneFaults = 0, g_cloneLastSeen = -1;
+//   proxy, "Proxy CollectionObject ...") back into the copy's class and never renames a live boat. A saved boat whose
+//   pack is gone becomes a placeholder copy of its donor ("<id> (pack missing)"), so the save keeps it.
+// Copies are made from an inactive stock boat (an active one is switched off for the copy and back on), so none of
+// their Awake/OnEnable runs before the game selects them. Instantiate(original, parent) is stripped from this build, so
+// a copy is moved next to the stock boat afterwards.
+static void* g_cloneGm = nullptr;                                     // the GameManager the copies were added to
+static int g_cloneFaults = 0;
+static void* g_cloneLastPc = (void*)-1;                               // the player boat the last tick saw
 static DWORD g_cloneNextCheck = 0;
-static std::string g_extraClass;                                     // donor + "B"; empty while extra_boat is unset
 static bool g_boatSaveOk = false;                                     // set by wm_hull_camo.h when the save swap can run
-static const char* kBoatKey = "MOD_BOAT";                             // CustomParameter_MOD_BOAT = the extra class, in saves
+static const char* kBoatKey = "MOD_BOAT";                             // CustomParameter_MOD_BOAT = the copy's class, in saves
 
 static void* GmInstance() {
   static void* f = nullptr; if (!f) { void* k = FindClass("Core", "GameManager"); f = k ? il2cpp_class_get_field_from_name(k, "instance") : nullptr; }
@@ -60,18 +59,39 @@ static bool IsUnder(void* tr, void* root) {                           // tr is r
   for (int i = 0; tr && i < 64; i++, tr = Invoke(m_getParent, tr)) if (tr == root) return true;
   return false;
 }
+// The boats: by class (anyState: also one not registered yet; never a refused one), by copy, under a copy, and the one
+// the player sails.
+static BoatDef* BoatOfClass(const std::string& cls, bool anyState = false) {
+  for (BoatDef& d : g_boats) if (!d.refused && d.cls == cls && (anyState || d.craft)) return &d;
+  return nullptr;
+}
+static BoatDef* BoatOfCraft(void* craft) {
+  if (craft) for (BoatDef& d : g_boats) if (d.craft == craft) return &d;
+  return nullptr;
+}
+static BoatDef* BoatUnder(void* tr) {
+  for (BoatDef& d : g_boats) if (d.craft && Alive(d.craft) && IsUnder(tr, Invoke(m_getTransform, d.craft))) return &d;
+  return nullptr;
+}
+static BoatDef* LiveBoat() { return BoatOfCraft(PlayerCraft()); }
+// The model= file without '.obj' (BoatCrewMod\models\x or a pack's models\x), empty when unset or not a safe name.
+static std::string ModelBase(const BoatDef& d) {
+  std::string f = d.model.empty() ? std::string() : AssetFile(d.model, "models");
+  if (f.size() > 4) f.resize(f.size() - 4);
+  return f;
+}
+// The donor's PT hull list hides the PT-109 under a model only when hide= is unset; any other donor hides nothing then.
+static bool UsesPtHideList(const BoatDef& d) { return d.hide.empty() && d.donor == "PT-109"; }
 
-// The crew walk on a separate nav-world copy of the deck (the NavigationObject, outside the boat and shared); its
-// navigationProxy names the boat it serves, so RepointNavManager moves it to whichever boat is live.
-static void* g_cloneNav = nullptr;
+// The crew walk on a separate nav-world copy of the deck (the NavigationObject, outside the boat and shared by the donor
+// and all its copies, BoatDef.nav); its navigationProxy names the boat it serves, so RepointNav moves it to the live one.
 // Battle camera (traced 11-29): PlayerFreeCamera (PFC) clamps the follow distance (hand local z, +0x11C) to
 // [minDistance +0xCC, maxDistance +0xD0]; the live boat's PlayerCameraControlManager (PCCM, one per boat prefab, static
 // instance set in OnEnable) caps maxDistance at its defaultMaxCameraDistance (+0x20) in free mode (only ever lerps it DOWN,
 // updateCamera 0x1807F312F) and, when max > 425, snaps it to +0x20 (0x1807F3553). The copy keeps PT-109's numbers on a
 // 1.5x hull, so it looks very close: its own PCCM's default and far bonus are raised, and PFC max is lifted while it sails.
-static float g_extraCamMax = 0.0f;                                    // the copy's raised default (0 = untouched)
-static void ExtraCamera(void* clone) {
-  float f = g_extraCam > 0 ? g_extraCam : g_extraScale;
+static void ExtraCamera(BoatDef& bd, void* clone) {                  // sets bd.camMax, the copy's raised default (0 = untouched)
+  float f = bd.cam > 0 ? bd.cam : bd.scale;
   if (f == 1.0f) return;
   void* pccm = FindChildComponent(clone, "Core.Player", "PlayerCameraControlManager");
   int oDef = FieldOffset("Core.Player", "PlayerCameraControlManager", "defaultMaxCameraDistance");
@@ -79,10 +99,10 @@ static void ExtraCamera(void* clone) {
   if (!pccm || oDef < 0 || oFar < 0) { Log("extra boat: camera: no PlayerCameraControlManager on the copy (%p, %d, %d); camera left as it is", pccm, oDef, oFar); return; }
   float d = *(float*)((char*)pccm + oDef), b = *(float*)((char*)pccm + oFar);
   if (d + b > 0 && (d + b) * f > 425.0f) f = 425.0f / (d + b);          // above 425 the game snaps max back to the default
-  *(float*)((char*)pccm + oDef) = d * f; *(float*)((char*)pccm + oFar) = b * f; g_extraCamMax = d * f;
-  Log("extra boat: camera x%.2f: defaultMaxCameraDistance %.1f -> %.1f, far bonus %.1f -> %.1f", f, d, d * f, b, b * f);
+  *(float*)((char*)pccm + oDef) = d * f; *(float*)((char*)pccm + oFar) = b * f; bd.camMax = d * f;
+  Log("extra boat: %s camera x%.2f: defaultMaxCameraDistance %.1f -> %.1f, far bonus %.1f -> %.1f", bd.cls.c_str(), f, d, d * f, b, b * f);
 }
-static void SafeExtraCamera(void* clone) { __try { ExtraCamera(clone); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("extra boat: camera: fault"); } }
+static void SafeExtraCamera(BoatDef& bd, void* clone) { __try { ExtraCamera(bd, clone); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("extra boat: camera: fault"); } }
 // Every tick while the copy sails: the game never raises PFC.maxDistance in free mode, so lift it to the copy's default
 // (other boats lerp it back down by themselves) and open each battle zoomed out once. Also logs each boat's camera default
 // once, so the sub chaser's number can be read off the log.
@@ -99,20 +119,21 @@ static void ExtraCameraTick() {
   void* cc = nullptr; il2cpp_field_static_get_value(fPccm, &cc);
   static void* seenPccm = nullptr;
   if (cc && cc != seenPccm && Alive(cc)) { seenPccm = cc; void* pc = PlayerCraft(); DLog("camera: boat '%s' camera manager: default max distance %.1f", pc ? NameOf(pc).c_str() : "?", *(float*)((char*)cc + oDef)); }
-  if (g_extraCamMax <= 0 || !g_cloneCraft || PlayerCraft() != g_cloneCraft) return;
+  BoatDef* live = LiveBoat();
+  if (!live || live->camMax <= 0) return;
   void* pfc = nullptr; il2cpp_field_static_get_value(fPfc, &pfc);
   if (!pfc || !Alive(pfc)) return;
   float* mx = (float*)((char*)pfc + oMax);
-  if (*mx < g_extraCamMax && g_extraCamMax <= 425.0f) *mx = g_extraCamMax;
+  if (*mx < live->camMax && live->camMax <= 425.0f) *mx = live->camMax;
   static void* openedIn = nullptr; void* eng = EngagementInstance();
-  if (eng && eng != openedIn && mDist && *mx >= g_extraCamMax) { openedIn = eng; float t = 0.7f; void* a[1] = { &t }; Invoke(mDist, pfc, a);
+  if (eng && eng != openedIn && mDist && *mx >= live->camMax) { openedIn = eng; float t = 0.7f; void* a[1] = { &t }; Invoke(mDist, pfc, a);
     Log("extra boat: camera: battle opened zoomed out (max distance %.1f)", *mx); }
 }
 static void SafeExtraCameraTick() {
   static int faults = 0; if (faults >= 3) return;
   __try { ExtraCameraTick(); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra boat: camera tick: faults; off"); }
 }
-// ---- the extra boat's own look (drops.ini extra_boat_model=<obj in BoatCrewMod\models>, e.g. pirate_hull from
+// ---- a boat's own look ([boat] model=<obj in BoatCrewMod\models or the pack's models>, e.g. pirate_hull from
 // tools/pirate_hull.py): the donor's hull meshes on the copy are hidden with forceRenderingOff (nothing in the game sets
 // it back) and the model hangs on the copy's root in the root's frame, so it scales with the boat. Guns, crew, colliders,
 // float points and the crew deck stay the donor's. The model's .mtl colours ('kd.*') are drawn with a lit Diffuse material
@@ -121,17 +142,32 @@ static void* MaterialFromShader(const char* n);                        // wm_cre
 static const char* kHideOnModel[] = { "PT-109_Body", "PT-109_Frame", "PT-109_FloorAndWalls", "Ship_Structure_Intake", "Ship_Decor_Radar",
   "Rigged PT-Antenna", "Ship_Decor_LifeBoat", "FlagHorizontal", "BoatObject_PANEL", "BoatObject_Display", "BoatObject_Throttle",
   "PT-109_ROPE", "Ship_Decor_LifeRing", "Ship_Decor_Cargo_Net", "WM kill marks" };   // PT-shaped deck dressing, and marks copied from the stock boat
-static void HideByName(void* t, int depth, int& hidden, int& nodes) {
+// [boat] hide=Name,Name replaces kHideOnModel with exact names (the root itself is never matched); a name no part has,
+// such as 'none', hides nothing, so a model can sit ON the donor hull (the gunboat's tub bases). kHideOnModel is used
+// only for a PT-109 donor with hide unset (UsesPtHideList).
+static std::vector<std::string> HideNames(const std::string& list) {
+  std::vector<std::string> out; std::string cur;
+  for (char ch : list + ",") {
+    if (ch != ',') { cur += ch; continue; }
+    size_t a = cur.find_first_not_of(" \t"), b = cur.find_last_not_of(" \t");
+    if (a != std::string::npos) out.push_back(cur.substr(a, b - a + 1));
+    cur.clear();
+  }
+  return out;
+}
+static void HideByName(void* t, int depth, int& hidden, int& nodes, const std::vector<std::string>& exact, bool ptList) {
   if (!t || depth > 16) return;
   std::string n = NameOf(t);
-  for (const char* h : kHideOnModel)
-    if (n.compare(0, strlen(h), h) == 0) {
-      nodes++;
-      for (void* r : RenderersUnder(t)) { if (!IsMeshRenderer(r)) continue; bool off = true; void* a[1] = { &off }; Invoke(g_mapi.forceOff, r, a); hidden++; }
-      return;
-    }
+  bool match = false;
+  if (ptList) { for (const char* h : kHideOnModel) if (n.compare(0, strlen(h), h) == 0) { match = true; break; } }
+  else if (depth > 0) { for (const std::string& h : exact) if (n == h) { match = true; break; } }
+  if (match) {
+    nodes++;
+    for (void* r : RenderersUnder(t)) { if (!IsMeshRenderer(r)) continue; bool off = true; void* a[1] = { &off }; Invoke(g_mapi.forceOff, r, a); hidden++; }
+    return;
+  }
   int c = Unbox32(Invoke(g_mapi.childCount, t));
-  for (int i = 0; i < c && i < 512; i++) { void* a[1] = { &i }; HideByName(Invoke(g_mapi.getChild, t, a), depth + 1, hidden, nodes); }
+  for (int i = 0; i < c && i < 512; i++) { void* a[1] = { &i }; HideByName(Invoke(g_mapi.getChild, t, a), depth + 1, hidden, nodes, exact, ptList); }
 }
 static std::map<std::string, std::array<float, 3>> ReadMtlColors(const std::string& path) {   // newmtl name -> Kd
   std::map<std::string, std::array<float, 3>> out;
@@ -145,25 +181,22 @@ static std::map<std::string, std::array<float, 3>> ReadMtlColors(const std::stri
   fclose(f);
   return out;
 }
-static void ApplyExtraModel(void* cloneTr, bool showroom) {
-  if (g_extraModel.empty()) return;
-  if (!ModelApiReady()) { Log("extra boat look: the model API is missing; the copy keeps the %s look", g_cloneWanted.c_str()); return; }
-  if (g_extraModel.find("..") != std::string::npos || g_extraModel.find(':') != std::string::npos || g_extraModel[0] == '\\' || g_extraModel[0] == '/') {
-    Log("extra boat look: '%s' is not a file name inside BoatCrewMod\\models; not used", g_extraModel.c_str()); return;
-  }
-  std::string base = g_folder + "\\models\\" + g_extraModel;
-  if (base.size() > 4 && _stricmp(base.c_str() + base.size() - 4, ".obj") == 0) base.resize(base.size() - 4);
-  if (GetFileAttributesA((base + ".obj").c_str()) == INVALID_FILE_ATTRIBUTES) { Log("extra boat look: %s.obj not found; the copy keeps the %s look", base.c_str(), g_cloneWanted.c_str()); return; }
-  void* root = LoadModelCopy(base + ".obj", g_extraClass);
+static void ApplyExtraModel(BoatDef& d, void* cloneTr, bool showroom) {
+  if (d.model.empty()) return;
+  if (!ModelApiReady()) { Log("extra boat look: the model API is missing; %s keeps the %s look", d.cls.c_str(), d.donor.c_str()); return; }
+  std::string base = ModelBase(d);
+  if (base.empty()) { Log("extra boat look: '%s' is not a file name inside BoatCrewMod; not used", d.model.c_str()); return; }
+  if (GetFileAttributesA((base + ".obj").c_str()) == INVALID_FILE_ATTRIBUTES) { Log("extra boat look: %s.obj not found; %s keeps the %s look", base.c_str(), d.cls.c_str(), d.donor.c_str()); return; }
+  void* root = LoadModelCopy(base + ".obj", d.cls);
   if (!root) return;
   int hidden = 0, nodes = 0;
-  HideByName(cloneTr, 0, hidden, nodes);
+  if (UsesPtHideList(d) || !d.hide.empty()) HideByName(cloneTr, 0, hidden, nodes, HideNames(d.hide), UsesPtHideList(d));
   void* rootT = Invoke(g_mapi.goTransform, root);
   { bool keepWorld = false; void* a[2] = { cloneTr, &keepWorld }; Invoke(m_setParent, rootT, a); }
   V3 zero = { 0, 0, 0 }, one = { 1, 1, 1 }; Q4 ident = { 0, 0, 0, 1 };
   { void* a[1] = { &zero }; Invoke(m_setLocalPos, rootT, a); } { void* a[1] = { &ident }; Invoke(m_setLocalRot, rootT, a); } { void* a[1] = { &one }; Invoke(m_setLocalScale, rootT, a); }
   { bool on = true; void* a[1] = { &on }; Invoke(m_setActive, root, a); }
-  SetName(root, (g_extraClass + " Look").c_str());
+  SetName(root, (d.cls + " Look").c_str());
   // the loadout screen's slot cameras look down from 6-13 m above the deck: no masts, sails, rigging or flag there
   int stripped = 0;
   if (showroom) {
@@ -175,7 +208,8 @@ static void ApplyExtraModel(void* cloneTr, bool showroom) {
         if (cn.compare(0, strlen(pre), pre) == 0) { bool off = false; void* b[1] = { &off }; Invoke(m_setActive, Invoke(m_getGameObject, c), b); stripped++; break; }
     }
   }
-  // materials: one Diffuse per .mtl colour, made once and kept (hideFlags DontUnloadUnusedAsset, GC handle)
+  // materials: one Diffuse per .mtl colour, made once and kept (hideFlags DontUnloadUnusedAsset, GC handle); keyed by
+  // .mtl file and colour name, so two boats' .mtl files may reuse a name
   static std::map<std::string, void*> mats; static void *setColor = nullptr, *hideFlags = nullptr;
   if (!setColor) { void* mc = FindClass("UnityEngine", "Material"); setColor = mc ? FindMethod(mc, "SetColor", 2, "System.String", "UnityEngine.Color") : nullptr;
                    void* uo = FindClass("UnityEngine", "Object"); hideFlags = uo ? FindMethod(uo, "set_hideFlags", 1) : nullptr; }
@@ -187,7 +221,7 @@ static void ApplyExtraModel(void* cloneTr, bool showroom) {
     std::string cn = cur ? NameOf(cur) : std::string();
     size_t sp = cn.find(" ("); if (sp != std::string::npos) cn.resize(sp);
     auto c = colors.find(cn);
-    void*& m = mats[cn];
+    void*& m = mats[base + "|" + cn];
     if (m && !Alive(m)) m = nullptr;
     if (!m && c != colors.end() && setColor) {
       m = MaterialFromShader("Legacy Shaders/Diffuse");
@@ -201,14 +235,14 @@ static void ApplyExtraModel(void* cloneTr, bool showroom) {
     if (m) { void* a[1] = { m }; Invoke(g_mapi.setMat, r, a); own++; } else kept++;
   }
   Log("extra boat look: '%s' on %s%s (%d stock meshes hidden in %d parts; model %d parts, %d in Diffuse colours, %d kept the importer's material%s)",
-      g_extraModel.c_str(), g_extraClass.c_str(), showroom ? " (loadout screen)" : "", hidden, nodes, parts, own, kept,
+      d.model.c_str(), d.cls.c_str(), showroom ? " (loadout screen)" : "", hidden, nodes, parts, own, kept,
       showroom ? (", " + std::to_string(stripped) + " rig parts left off").c_str() : "");
 }
-static void ApplyExtraModelGuarded(void* cloneTr, bool showroom = false) {
-  __try { ApplyExtraModel(cloneTr, showroom); }
+static void ApplyExtraModelGuarded(BoatDef& d, void* cloneTr, bool showroom = false) {
+  __try { ApplyExtraModel(d, cloneTr, showroom); }
   __except (EXCEPTION_EXECUTE_HANDLER) { Log("extra boat look: fault while applying the model; the copy may show both looks"); }
 }
-// ---- extra turret slots (broadside): four more Tub Turret slots on the extra boat, cloned from its Left/Right Turret.
+// ---- added turret slots ([boat] slots=, e.g. the pirate's broadside tubs): cloned from the boat's own slots.
 // Traced 2026-11-29 (pirate-ship-research): WeaponManager.OnValidate rebuilds systems[] only when refresh (+0x48) is set,
 // and setting it would rebuild every mounts list from the children (shifting saved gun positions), so the grown array is
 // written by hand. Each clone starts empty (only mounts[0] active: Awake recomputes selectedIndex from the active mount),
@@ -216,10 +250,8 @@ static void ApplyExtraModelGuarded(void* cloneTr, bool showroom = false) {
 // <prefix>~<name>, load by name in validate, cost in getTotalCost). CrewAI.Awake caches the boat's WeaponSystems when the
 // boat first activates, so on the inactive copy the clones are crewed for free. The loadout screen's showroom boat is
 // rebuilt each visit and gets the same slots each time. Positions: root frame, clear of the tubes, racks and other tubs.
-struct ExtraTurret { const char* name; const char* from; float x, y, z; };
-static const ExtraTurret kExtraTurrets[] = {
-  { "Turret Port 1", "Left Turret", -1.3f, 0.9f, 0.5f },  { "Turret Port 2", "Left Turret", -1.3f, 0.9f, -2.6f },
-  { "Turret Stbd 1", "Right Turret", 1.3f, 0.9f, -2.6f }, { "Turret Stbd 2", "Right Turret", 1.7f, 0.9f, -5.2f } };
+// [boat] slots=Name:From:x:y:z;... (root frame, metres; parsed by ParseXtSpecs in wm_drops_text.h, BoatDef.slots): each
+// entry is a new slot Name copied from the boat's slot From.
 static void* ChildNamed(void* t, const char* name) {
   int n = Unbox32(Invoke(g_mapi.childCount, t));
   for (int i = 0; i < n && i < 256; i++) { void* a[1] = { &i }; void* c = Invoke(g_mapi.getChild, t, a); if (c && NameOf(c) == name) return c; }
@@ -229,16 +261,17 @@ static void* ChildNamed(void* t, const char* name) {
 // switched off while a battle is on and back on outside it. Masts, yards and flag stay.
 static void SailsTick() {
   static void* craft = nullptr; static std::vector<void*> sails; static int shown = -1;
-  if (g_extraModel.empty() || !g_cloneCraft || !Alive(g_cloneCraft)) return;
-  if (craft != g_cloneCraft || (!sails.empty() && !Alive(sails[0]))) {                 // a new copy, or its look was rebuilt
-    craft = g_cloneCraft; sails.clear(); shown = -1;
-    void* look = ChildNamed(Invoke(m_getTransform, g_cloneCraft), (g_extraClass + " Look").c_str());
+  BoatDef* live = LiveBoat();
+  if (!live || live->model.empty() || !Alive(live->craft)) return;
+  if (craft != live->craft || (!sails.empty() && !Alive(sails[0]))) {               // another boat, or its look was rebuilt
+    craft = live->craft; sails.clear(); shown = -1;
+    void* look = ChildNamed(Invoke(m_getTransform, live->craft), (live->cls + " Look").c_str());
     int n = look ? Unbox32(Invoke(g_mapi.childCount, look)) : 0;
     for (int i = 0; i < n && i < 64; i++) {
       void* a[1] = { &i }; void* c = Invoke(g_mapi.getChild, look, a);
       if (c && NameOf(c).compare(0, 5, "sails") == 0) sails.push_back(Invoke(m_getGameObject, c));
     }
-    Log("extra boat look: %d sail part(s) found; hidden in battle", (int)sails.size());
+    if (!sails.empty()) Log("extra boat look: %s: %d sail part(s) found; hidden in battle", live->cls.c_str(), (int)sails.size());
   }
   int want = EngagementInstance() ? 0 : 1;
   if (want == shown) return;
@@ -349,27 +382,30 @@ static void* ExtraHullPart(void* srcHull, void* srcTr, void* cTr, const char* na
   if (oVital >= 0) *(bool*)((char*)h + oVital) = false;
   // [NonSerialized] fields come out of Instantiate as 0: maxHP = MAXHp * the three multipliers = 0, so the part reads as
   // destroyed and its gun's VisualReactor.checkDamage (hp <= 0) throbs red. Copy them, the HP and the team codes.
-  static int oMul[3] = { -2 }, oHp = -1, oEnt = -1, oTeam = -1;
+  static int oMul[3] = { -2 }, oHp = -1, oEnt = -1, oTeam = -1, oMax = -1;
   if (oMul[0] == -2) {
     oMul[0] = FieldOffset("Core", "HealthPart", "multiplierMAX"); oMul[1] = FieldOffset("Core", "HealthPart", "multiplierProgressionEngine");
     oMul[2] = FieldOffset("Core", "HealthPart", "multiplierUpgradeEngine"); oHp = FieldOffset("Core", "HealthPart", "_hp");
-    oEnt = FieldOffset("Core", "HealthPart", "entityCode"); oTeam = FieldOffset("Core", "HealthPart", "teamCode");
+    oEnt = FieldOffset("Core", "HealthPart", "entityCode"); oTeam = FieldOffset("Core", "HealthPart", "teamCode"); oMax = FieldOffset("Core", "HealthPart", "MAXHp");
   }
   for (int o : oMul) if (o >= 0) *(float*)((char*)h + o) = *(float*)((char*)srcHull + o);
   if (oHp >= 0) *(float*)((char*)h + oHp) = *(float*)((char*)srcHull + oHp);
+  // the new tubs stand at the hull edge where shells land (the stock ones sit inboard): twice the HP, or every few hits the
+  // destroyed mount throws its gunner overboard (GunMount.FixedUpdateMe, gunboat test 12-06)
+  if (oMax >= 0 && oHp >= 0) { *(int*)((char*)h + oMax) *= 2; *(float*)((char*)h + oHp) *= 2; }
   if (oEnt >= 0) *(int*)((char*)h + oEnt) = *(int*)((char*)srcHull + oEnt);
   if (oTeam >= 0) *(int*)((char*)h + oTeam) = *(int*)((char*)srcHull + oTeam);
   return h;
 }
 static std::vector<void*> g_xtAdded;                                 // every extra slot made (battle boat and showroom boats); dead ones pruned
-static void* g_xtSrcOff[4]; static int g_xtSrcOffN = 0;              // sources switched off during AddExtraTurrets (back on at the end, or on a fault)
+static void* g_xtSrcOff[16]; static int g_xtSrcOffN = 0;              // sources switched off during AddExtraTurrets (back on at the end, or on a fault)
 static void ExtraTurretSourcesOn() {
   bool on = true; void* a[1] = { &on };
   for (int i = 0; i < g_xtSrcOffN; i++) Invoke(m_setActive, g_xtSrcOff[i], a);
   g_xtSrcOffN = 0;
 }
 static volatile int g_xtStep = 0;                                    // last step AddExtraTurrets reached (for the fault line)
-static void AddExtraTurrets(void* boat, void* coll, const char* where) {
+static void AddExtraTurrets(void* boat, void* coll, const char* where, const std::vector<XtSpec>& specs) {
   g_xtStep = 1;
   static bool ok = false, tried = false;
   static void *wsCls = nullptr, *wsType = nullptr, *slotCls = nullptr, *mActive = nullptr, *mGetPos = nullptr, *mSetPos = nullptr; static void* (*arrNew)(void*, size_t) = nullptr;
@@ -396,20 +432,27 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
     if (!ok) Log("extra turrets: a lookup failed (activeSelf %p WeaponSystem %p CustomSlot %p array_new %p weaponManager %d systems %d hull %d mounts %d slots %d slot fields %d/%d/%d/%d/%d/%d); no extra turrets",
                  mActive, wsCls, slotCls, arrNew, oWm, oSystems, oHull, oMounts, oSlots, sName, sMain, sObjC, sConf, sCam, sColl);
   }
-  if (!ok || !boat || !coll) return;
+  if (!ok || !boat || !coll || specs.empty()) return;
   void* boatTr = Invoke(m_getTransform, boat);
   void* wsTr = boatTr ? ChildNamed(boatTr, "Weapon Systems") : nullptr;
   void* wm = *(void**)((char*)boat + oWm);
   void* sys = wm ? *(void**)((char*)wm + oSystems) : nullptr;
   void* slots = *(void**)((char*)coll + oSlots);
   if (!wsTr || !wm || !sys || !slots) { Log("extra turrets (%s): no Weapon Systems / WeaponManager / slots (%p %p %p %p)", where, wsTr, wm, sys, slots); return; }
-  if (ChildNamed(wsTr, kExtraTurrets[0].name)) { DLog("extra turrets (%s): already there", where); return; }
   g_xtStep = 2;
   int n = ArrLen(sys), nSlots0 = ListCount(slots);
   std::vector<void*> added;
   std::string text;
   g_xtSrcOffN = 0;
-  for (const ExtraTurret& e : kExtraTurrets) {
+  int already = 0;
+  for (const XtSpec& sp : specs) {
+    if (void* there = ChildNamed(wsTr, sp.name.c_str())) {            // the battle boat keeps its slots; the showroom boat is new each visit
+      void* tws = Invoke(g_mapi.getComponent, there, (void**)&wsType);
+      if (std::find(g_xtAdded.begin(), g_xtAdded.end(), tws) != g_xtAdded.end()) already++;
+      else Log("extra turrets (%s): '%s' is already a slot of the donor; not added (pick another name)", where, sp.name.c_str());
+      continue;
+    }
+    const struct { const char *name, *from; float x, y, z; } e = { sp.name.c_str(), sp.from.c_str(), sp.x, sp.y, sp.z };
     void* srcTr = ChildNamed(wsTr, e.from);
     void* srcWs = srcTr ? Invoke(g_mapi.getComponent, srcTr, (void**)&wsType) : nullptr;
     if (!srcWs) { Log("extra turrets (%s): no '%s' to copy for '%s'", where, e.from, e.name); continue; }
@@ -422,7 +465,7 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
     bool off = false, on = true; void* aOff[1] = { &off }; void* aOn[1] = { &on };
     // an inactive source gives an inactive copy: no Awake yet. Sources stay off until every copy exists: switching one back
     // on runs its first Awake (the mod's Inject adds 183 guns), and the next copy would take those along.
-    if (srcOn && g_xtSrcOffN < 4) { Invoke(m_setActive, srcGo, aOff); g_xtSrcOff[g_xtSrcOffN++] = srcGo; }
+    if (srcOn && g_xtSrcOffN < 16) { Invoke(m_setActive, srcGo, aOff); g_xtSrcOff[g_xtSrcOffN++] = srcGo; }
     void* cloneWs = CloneObject(srcWs);                                 // clone the component: m_getTransform is Component's, not GameObject's
     void* cloneGo = cloneWs ? Invoke(m_getGameObject, cloneWs) : nullptr;
     if (!cloneGo) { Log("extra turrets (%s): Instantiate of '%s' failed", where, e.from); continue; }
@@ -477,7 +520,7 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
     text += buf;
   }
   ExtraTurretSourcesOn();
-  if (added.empty()) return;
+  if (added.empty()) { if (already) DLog("extra turrets (%s): already there (%d)", where, already); return; }
   g_xtStep = 20;
   void* grown = arrNew(wsCls, (size_t)n + added.size());
   if (!grown) { Log("extra turrets (%s): il2cpp_array_new failed; the new slots are not in WeaponManager.systems", where); return; }
@@ -486,61 +529,160 @@ static void AddExtraTurrets(void* boat, void* coll, const char* where) {
   SetRef(wm, (char*)wm + oSystems, grown);
   Log("extra turrets (%s): systems %d -> %d, CustomSlots %d -> %d:%s", where, n, n + (int)added.size(), nSlots0, ListCount(slots), text.c_str());
 }
-static void AddExtraTurretsGuarded(void* boat, void* coll, const char* where) {
+static void AddExtraTurretsGuarded(void* boat, void* coll, const char* where, const std::vector<XtSpec>& specs) {
   static int faults = 0;
   if (faults >= 3) return;
-  __try { AddExtraTurrets(boat, coll, where); }
+  __try { AddExtraTurrets(boat, coll, where, specs); }
   __except (EXCEPTION_EXECUTE_HANDLER) {
     __try { ExtraTurretSourcesOn(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     if (++faults >= 3) Log("extra turrets: faults; no more extra turrets this session"); else Log("extra turrets (%s): fault at step %d", where, g_xtStep); }
 }
+// [boat] strip=Name,Name (the PT gunboat, traced 12-06): torpedo launchers taken off the copy. The
+// loadout screen's torpedo list (fillCraftSlotsTorpedoes 0x1808E7EB0), the HUD and the firing read WeaponManager.launchers;
+// the cost (getTotalCost 0x1808ED450) and the save walk CustomCollection.slots. So each named launcher's GameObject is
+// switched off, its CustomSlot leaves the slots list and launchers[] is written again without it (no nulls: the torpedo
+// list does not check for them). A second run finds nothing to take off.
+static void StripLaunchers(void* boat, void* coll, const char* where, const std::string& strip) {
+  static int oWm = -2, oLaunch = -1, oSlots = -1, sMain = -1; static void* lCls = nullptr; static void* (*arrNew)(void*, size_t) = nullptr;
+  if (strip.empty() || !boat || !coll) return;
+  if (oWm == -2) {
+    oWm = FieldOffset("Core", "CombatEntity", "weaponManager"); oLaunch = FieldOffset("Core", "WeaponManager", "launchers");
+    oSlots = FieldOffset("Core.Customization", "CustomCollection", "slots"); sMain = FieldOffset("Core.Customization", "CustomSlot", "mainObject");
+    lCls = FindClass("Core", "TorpedoLauncher"); arrNew = (void* (*)(void*, size_t))GetProcAddress(g_ga, "il2cpp_array_new");
+    if (oWm < 0 || oLaunch < 0 || oSlots < 0 || sMain < 0 || !lCls || !arrNew)
+      Log("gunboat: MISSING PIECES (weaponManager %d launchers %d slots %d mainObject %d TorpedoLauncher %p array_new %p); torpedoes stay", oWm, oLaunch, oSlots, sMain, lCls, (void*)arrNew);
+  }
+  if (oWm < 0 || oLaunch < 0 || oSlots < 0 || sMain < 0 || !lCls || !arrNew) return;
+  std::vector<std::string> names; { std::string cur; for (char ch : strip + ",") { if (ch != ',') { cur += ch; continue; }
+    size_t a = cur.find_first_not_of(" 	"), b = cur.find_last_not_of(" 	"); if (a != std::string::npos) names.push_back(cur.substr(a, b - a + 1)); cur.clear(); } }
+  void* wm = *(void**)((char*)boat + oWm);
+  void* arr = wm ? *(void**)((char*)wm + oLaunch) : nullptr;
+  void* slots = *(void**)((char*)coll + oSlots);
+  if (!arr || !slots) { Log("gunboat (%s): no launchers or slots (%p %p)", where, arr, slots); return; }
+  int n = ArrLen(arr), slots0 = ListCount(slots);
+  std::vector<void*> keep; std::string off; std::vector<bool> hit(names.size(), false);
+  for (int i = 0; i < n; i++) {
+    void* L = ArrAt(arr, i); if (!L) continue;
+    std::string nm = NameOf(L);
+    size_t k = 0; while (k < names.size() && names[k] != nm) k++;
+    if (k == names.size()) { keep.push_back(L); continue; }
+    hit[k] = true;
+    bool f = false; void* a[1] = { &f }; Invoke(m_setActive, Invoke(m_getGameObject, L), a);
+    for (int j = ListCount(slots) - 1; j >= 0; j--) { void* sl = ListAt(slots, j); if (sl && *(void**)((char*)sl + sMain) == L) ListRemoveAt(slots, j); }
+    off += " '" + nm + "'";
+  }
+  if ((int)keep.size() == n) { DLog("gunboat (%s): no launcher left to take off", where); return; }
+  void* grown = arrNew(lCls, keep.size());
+  if (!grown) { Log("gunboat (%s): il2cpp_array_new failed; launchers[] unchanged", where); return; }
+  for (size_t i = 0; i < keep.size(); i++) SetRef(grown, (char*)ArrData(grown) + 8 * i, keep[i]);
+  SetRef(wm, (char*)wm + oLaunch, grown);
+  std::string missing; for (size_t k = 0; k < names.size(); k++) if (!hit[k]) missing += " '" + names[k] + "'";
+  Log("gunboat (%s): launchers %d -> %d, CustomSlots %d -> %d, off:%s%s%s", where, n, (int)keep.size(), slots0, ListCount(slots), off.c_str(),
+      missing.empty() ? "" : "; not found among launchers:", missing.c_str());
+}
+static void StripLaunchersGuarded(void* boat, void* coll, const char* where, const std::string& strip) {
+  static int faults = 0; if (faults >= 3) return;
+  __try { StripLaunchers(boat, coll, where, strip); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("gunboat: strip faults; off"); else Log("gunboat (%s): strip fault", where); }
+}
 
-// ---- the extra boat's roster card: own type label and silhouette. ItemBoatType's ctor (0x18086B300, called directly
-// from InventoryBoatType.startSequence, so a code detour) copies the boat type's entityTitle into _desc and its
-// entitySilhouette into _sprite; for the extra class they are overwritten after it runs. The label is drops.ini
-// extra_boat_title, the picture models\<extra_boat_model>_silhouette.png (512x171, white, shape in alpha; tools/silhouette.py).
+// ---- a copy's roster card: own type label and silhouette. ItemBoatType's ctor (0x18086B300, called directly from
+// InventoryBoatType.startSequence, so a code detour) copies the boat type's entityTitle into _desc and its
+// entitySilhouette into _sprite; for a copy's class they are overwritten after it runs. The label is [boat] title, the
+// picture <model>_silhouette.png next to the model (512x171, white, shape in alpha; tools/silhouette.py).
 static void (*g_itemBoatCtorOrig)(void*, void*, void*) = nullptr;
-static void* ExtraSilhouette() {
-  static void* got = nullptr; static bool tried = false; static void *create = nullptr, *hideFlags = nullptr;
-  if (got && Alive(got)) return got;
-  if (got) { got = nullptr; tried = false; }                          // destroyed with a scene: build it again
-  if (tried || g_extraModel.empty()) return nullptr;
-  tried = true;
+static void* ExtraSilhouette(BoatDef& d) {
+  static void *create = nullptr, *hideFlags = nullptr;
+  if (d.sprite && Alive(d.sprite)) return d.sprite;
+  if (d.sprite) { d.sprite = nullptr; d.spriteTried = false; }        // destroyed with a scene: build it again
+  if (d.spriteTried || d.model.empty()) return nullptr;
+  d.spriteTried = true;
   if (!create) { void* sk = FindClass("UnityEngine", "Sprite"); create = sk ? FindMethod(sk, "Create", 4) : nullptr;
                  void* uo = FindClass("UnityEngine", "Object"); hideFlags = uo ? FindMethod(uo, "set_hideFlags", 1) : nullptr; }
-  std::string name = g_extraModel + "_silhouette.png";
+  std::string base = ModelBase(d), path = base + "_silhouette.png";
   void* tex = nullptr;
-  if (!create || LoadPngTex(g_folder + "\\models\\" + name, &tex)) { Log("boat roster: models\\%s missing or unreadable (Sprite.Create %p); the %s card keeps the %s picture", name.c_str(), create, g_extraClass.c_str(), g_cloneWanted.c_str()); return nullptr; }
+  if (!create || base.empty() || LoadPngTex(path, &tex)) { Log("boat roster: %s missing or unreadable (Sprite.Create %p); the %s card keeps the %s picture", path.c_str(), create, d.cls.c_str(), d.donor.c_str()); return nullptr; }
   float rect[4] = { 0, 0, 512, 171 }, pivot[2] = { 0.5f, 0.5f }, ppu = 28.444445f;   // as '[Silhouette] PT-109'
   void* a[4] = { tex, rect, pivot, &ppu };
-  got = Invoke(create, nullptr, a);
-  if (!got) { Log("boat roster: Sprite.Create failed for %s", name.c_str()); return nullptr; }
+  void* got = Invoke(create, nullptr, a);
+  if (!got) { Log("boat roster: Sprite.Create failed for %s", path.c_str()); return nullptr; }
   if (hideFlags) { int keep = 32; void* h[1] = { &keep }; Invoke(hideFlags, got, h); }
   Pin(got);
+  d.sprite = got;
   return got;
 }
+static void SafeGrowRosterPanels();                                    // below
 static void AfterItemBoatCtor(void* self, void* coll) {
-  if (!coll || CollClass(coll) != g_extraClass) return;
+  // the roster builds a card per boat right here, so the panels are sized while it is on screen (12-11: the 5 s tick never
+  // got to it and the roster looped)
+  static DWORD grownAt = 0; if (GetTickCount() - grownAt > 500) { grownAt = GetTickCount(); SafeGrowRosterPanels(); }
+  BoatDef* d = coll ? BoatOfClass(CollClass(coll)) : nullptr;
+  if (!d) return;
   static int oDesc = -2, oSprite = -2;
   if (oDesc == -2) { oDesc = FieldOffset("Core.BoatTypeManagement", "ItemBoatType", "_desc"); oSprite = FieldOffset("Core.BoatTypeManagement", "ItemBoatType", "_sprite"); }
-  if (!g_extraTitle.empty() && oDesc >= 0) SetRef(self, (char*)self + oDesc, il2cpp_string_new(g_extraTitle.c_str()));
-  void* sp = oSprite >= 0 ? ExtraSilhouette() : nullptr;
+  if (!d->title.empty() && oDesc >= 0) SetRef(self, (char*)self + oDesc, il2cpp_string_new(d->title.c_str()));
+  void* sp = oSprite >= 0 ? ExtraSilhouette(*d) : nullptr;
   if (sp) SetRef(self, (char*)self + oSprite, sp);
   static DWORD toldAt = 0;
-  if (GetTickCount() - toldAt > 10000) { toldAt = GetTickCount(); Log("boat roster: card %s label '%s', silhouette %s", CollName(coll).c_str(), g_extraTitle.empty() ? "(stock)" : g_extraTitle.c_str(), sp ? "ok" : "stock"); }
+  if (GetTickCount() - toldAt > 10000) { toldAt = GetTickCount(); Log("boat roster: card %s (%s) label '%s', silhouette %s", CollName(coll).c_str(), d->cls.c_str(), d->title.empty() ? "(stock)" : d->title.c_str(), sp ? "ok" : "stock"); }
 }
 static void Hooked_ItemBoatCtor(void* self, void* coll, void* mi) {
   g_itemBoatCtorOrig(self, coll, mi);
   static int faults = 0;
-  if (g_extraClass.empty() || !g_xc.ok || !self || faults >= 3) return;
+  if (g_boats.empty() || !g_xc.ok || !self || faults >= 3) return;
   __try { AfterItemBoatCtor(self, coll); }
-  __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("boat roster: faults; the extra boat's card keeps the donor look"); }
+  __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("boat roster: faults; the extra boats' cards keep the donor look"); }
 }
 
-static void ExtraBoatAdd(void* gm) {
+// ---- the crew screen header: InventoryCharactersEntry.fillCraftHeader 0x1808BF6A0 (only called from
+// RosterManagerCharacters.OnEnable) writes the boat type's entityTitle and entitySilhouette, which a pack boat shares with
+// its donor. After OnEnable each header whose crewOverride (set there to the boat's CrewManager) is a pack boat's gets
+// the pack's title and card picture.
+static void (*g_rmcOnEnableOrig)(void*, void*) = nullptr;
+static void FixCrewHeaders(void* self) {
+  static int oEntries = -2, oHdr = -1, oCrew = -1, oTitle = -1, oImage = -1, oCm = -1; static void *setText = nullptr, *setSprite = nullptr;
+  if (oEntries == -2) {
+    void* rm = FindClass("Core.CharacterManagement", "RosterManagerCharacters");
+    oEntries = rm ? FieldOffset(rm, "charactersEntries") : -1;
+    void *it = nullptr, *ek = nullptr, *k; while (rm && (k = il2cpp_class_get_nested_types(rm, &it))) if (!strcmp(il2cpp_class_get_name(k), "InventoryCharactersEntry")) ek = k;
+    oHdr = ek ? FieldOffset(ek, "craftHeader") : -1; oCrew = ek ? FieldOffset(ek, "crewOverride") : -1;
+    oTitle = FieldOffset("Core.CharacterManagement", "CraftHeaderUI", "title_class"); oImage = FieldOffset("Core.CharacterManagement", "CraftHeaderUI", "image_class");
+    oCm = FieldOffset("Core", "CombatEntity", "crewManager");
+    void* t = FindClass("TMPro", "TMP_Text"); setText = t ? FindMethod(t, "set_text", 1) : nullptr;
+    void* im = FindClass("UnityEngine.UI", "Image"); setSprite = im ? FindMethod(im, "set_sprite", 1) : nullptr;
+    if (oEntries < 0 || oHdr < 0 || oCrew < 0 || oTitle < 0 || oImage < 0 || oCm < 0 || !setText || !setSprite)
+      Log("crew header: MISSING PIECES (entries %d header %d crew %d title %d image %d crewManager %d set_text %p set_sprite %p); pack boats show the donor's title",
+          oEntries, oHdr, oCrew, oTitle, oImage, oCm, setText, setSprite);
+  }
+  if (oEntries < 0 || oHdr < 0 || oCrew < 0 || oTitle < 0 || oImage < 0 || oCm < 0 || !setText || !setSprite) return;
+  void* list = *(void**)((char*)self + oEntries);
+  for (int i = 0, n = list ? ListCount(list) : 0; i < n; i++) {
+    void* e = ListAt(list, i); if (!e) continue;
+    void* hdr = *(void**)((char*)e + oHdr); void* cm = *(void**)((char*)e + oCrew);
+    if (!hdr || !cm) continue;
+    BoatDef* d = nullptr; for (BoatDef& b : g_boats) if (b.craft && Alive(b.craft) && *(void**)((char*)b.craft + oCm) == cm) d = &b;
+    if (!d) continue;
+    void* txt = *(void**)((char*)hdr + oTitle); void* img = *(void**)((char*)hdr + oImage);
+    if (txt && !d->title.empty()) { void* a[1] = { il2cpp_string_new(d->title.c_str()) }; Invoke(setText, txt, a); }
+    void* sp = ExtraSilhouette(*d);
+    if (img && sp) { void* a[1] = { sp }; Invoke(setSprite, img, a); }
+    static std::set<std::string> told;
+    if (told.insert(d->cls).second) Log("crew header: %s shows '%s', picture %s", d->cls.c_str(), d->title.empty() ? "(stock)" : d->title.c_str(), sp ? "ok" : "stock");
+  }
+}
+static void Hooked_RmcOnEnable(void* self, void* mi) {
+  g_rmcOnEnableOrig(self, mi);
+  static int faults = 0;
+  if (g_boats.empty() || !self || faults >= 3) return;
+  __try { FixCrewHeaders(self); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("crew header: faults; off"); }
+}
+
+// One boat into GameManager.playerCrafts (from ExtraBoatAdd's pass over g_boats, or for a placeholder made at load).
+// A boat that is already there is left alone; an id that is a stock class or a donor that is not a stock boat is refused
+// for the session (BoatDef.refused: never matched by class, so never saved).
+static void AddBoat(void* gm, BoatDef& d) {
   static int offList = -1, oCraft = -1, oNav = -1, oPreset = -1, oAlt = -1;
   static void *m_activeSelf = nullptr, *m_getScene = nullptr, *m_moveToScene = nullptr;
-  if (!ExtraLookups()) { g_cloneGm = gm; return; }
+  if (d.refused || !ExtraLookups()) return;
   if (offList < 0) {
     offList = FieldOffset("Core", "GameManager", "playerCrafts");
     void* go = FindClass("UnityEngine", "GameObject");
@@ -551,26 +693,31 @@ static void ExtraBoatAdd(void* gm) {
   }
   void* list = offList >= 0 ? *(void**)((char*)gm + offList) : nullptr;
   int n = ListCount(list);
-  if (n <= 0) return;                                                  // not filled yet: try again next time
-  g_cloneGm = gm;                                                      // one attempt per GameManager
-  if (!m_activeSelf) { Log("extra boat: GameObject.get_activeSelf missing; off"); return; }
+  if (n <= 0) return;
+  if (!m_activeSelf) { Log("extra boat: GameObject.get_activeSelf missing; %s not added", d.cls.c_str()); return; }
   void* ncClass = il2cpp_object_get_class(ListAt(list, 0));
   if (oCraft < 0) {
     oCraft = FieldOffset(ncClass, "craft"); oNav = FieldOffset(ncClass, "nav");
     oPreset = FieldOffset(ncClass, "campaignLoadoutPreset"); oAlt = FieldOffset(ncClass, "nonPlayerAlternative");
   }
-  if (oCraft < 0 || oNav < 0 || oPreset < 0 || oAlt < 0) { Log("extra boat: NavigableCraft fields missing (%d %d %d %d); off", oCraft, oNav, oPreset, oAlt); return; }
+  if (oCraft < 0 || oNav < 0 || oPreset < 0 || oAlt < 0) { Log("extra boat: NavigableCraft fields missing (%d %d %d %d); %s not added", oCraft, oNav, oPreset, oAlt, d.cls.c_str()); return; }
 
   int at = -1; std::string all;
   for (int i = 0; i < n; i++) {
     void* e = ListAt(list, i); void* c = e ? *(void**)((char*)e + oCraft) : nullptr;
     std::string cls = c ? CraftClass(c, g_xc.offClass) : "(empty)";
     all += (i ? ", " : "") + cls;
-    if (cls == g_extraClass) { Log("extra boat: %s is already in playerCrafts (%s)", g_extraClass.c_str(), all.c_str()); return; }
-    if (at < 0 && cls == g_cloneWanted) at = i;
+    if (SameText(cls, d.cls)) {
+      if (c && c == d.craft) { DLog("extra boat: %s is already in playerCrafts", d.cls.c_str()); return; }
+      d.refused = true; Log("extra boat: %s (%s) REFUSED: the id is a stock boat's class (%s); pick another id", d.cls.c_str(), d.source.c_str(), cls.c_str()); return;
+    }
+    if (at < 0 && cls == d.donor && !BoatOfCraft(c)) at = i;
   }
-  Log("extra boat: %d player boats in GameManager.playerCrafts: %s", n, all.c_str());
-  if (at < 0) { Log("extra boat: no boat of class '%s' to copy; nothing added", g_cloneWanted.c_str()); return; }
+  if (at < 0) {
+    d.refused = true;
+    Log("extra boat: %s (%s) REFUSED: donor '%s' is not a stock player boat (player boats: %s)", d.cls.c_str(), d.source.c_str(), d.donor.c_str(), all.c_str());
+    return;
+  }
 
   void* entry = ListAt(list, at);
   void* stock = *(void**)((char*)entry + oCraft);
@@ -582,13 +729,13 @@ static void ExtraBoatAdd(void* gm) {
   if (stockActive) Invoke(m_setActive, stockGo, aOff);                 // an inactive original gives an inactive copy
   void* clone = CloneObject(stock);
   if (stockActive) Invoke(m_setActive, stockGo, aOn);
-  if (!clone) { Log("extra boat: Instantiate threw; nothing added"); return; }
+  if (!clone) { Log("extra boat: Instantiate threw; %s not added", d.cls.c_str()); return; }
   void* cloneGo = Invoke(m_getGameObject, clone); void* cloneTr = Invoke(m_getTransform, clone);
-  std::string goName = g_extraClass + " Player";
+  std::string goName = d.cls + " Player";
   SetName(cloneGo, goName.c_str());
   void* coll = CollOf(clone);
-  if (!coll) { Log("extra boat: the copy has no CustomCollection; nothing added"); return; }
-  SetCollClass(coll, g_extraClass);                                    // writes collectionClass and parameters['Class']
+  if (!coll) { Log("extra boat: the copy has no CustomCollection; %s not added", d.cls.c_str()); return; }
+  SetCollClass(coll, d.cls);                                    // writes collectionClass and parameters['Class']
   { bool stay = false; void* a[2] = { parent, &stay }; Invoke(m_setParent, cloneTr, a); }   // the 1-arg SetParent ignores a[1]
   if (!parent) {                                                       // a root object: put it in the stock boat's scene
     void* scene = m_getScene ? Invoke(m_getScene, stockGo) : nullptr;  // boxed Scene: its handle after the 0x10 header
@@ -596,11 +743,11 @@ static void ExtraBoatAdd(void* gm) {
     else Log("extra boat: the stock boat is a root object and the copy could not be moved to its scene (get_scene %p MoveGameObjectToScene %p)", m_getScene, m_moveToScene);
   }
 
-  void* nav = *(void**)((char*)entry + oNav); void* cloneNav = nav; const char* navWhere = "none";
+  void* nav = *(void**)((char*)entry + oNav); void* cloneNav = nav; const char* navWhere = "none"; void* sharedNav = nullptr;
   if (nav) {
     void* navTr = Invoke(m_getTransform, nav);
     if (IsUnder(navTr, stockTr)) { cloneNav = FindChildComponent(clone, "Core", "NavigationObject"); navWhere = cloneNav ? "inside the boat, the copy's own" : "inside the boat, but the copy has none (shared)"; if (!cloneNav) cloneNav = nav; }
-    else { navWhere = "outside the boat (shared with the stock boat)"; g_cloneNav = nav; }   // RepointNavManager moves it to whichever boat sails
+    else { navWhere = "outside the boat (shared with the stock boat)"; sharedNav = nav; }   // RepointNav moves it to whichever boat sails
   }
 
   void* nc = il2cpp_object_new(ncClass);
@@ -625,34 +772,56 @@ static void ExtraBoatAdd(void* gm) {
     DLog("extra boat: %d hidden stock gun meshes hidden on the copy too (%d/%d renderers%s)", copied, (int)rs.size(), (int)rc.size(),
          !api ? ", the gun model API is not ready" : rs.size() != rc.size() ? ", trees differ: nothing copied" : "");
   }
-  if (g_extraScale != 1.0f) {                                          // the whole boat: hull, colliders, float points, deck, seats
-    V3 s = { g_extraScale, g_extraScale, g_extraScale }; void* a[1] = { &s }; Invoke(m_setLocalScale, cloneTr, a);
-    Log("extra boat: scaled x%.2f (crew are shrunk back to normal size each frame)", g_extraScale);
+  if (d.scale != 1.0f) {                                               // the whole boat: hull, colliders, float points, deck, seats
+    V3 s = { d.scale, d.scale, d.scale }; void* a[1] = { &s }; Invoke(m_setLocalScale, cloneTr, a);
+    Log("extra boat: %s scaled x%.2f (crew are shrunk back to normal size each frame)", d.cls.c_str(), d.scale);
   }
-  SafeExtraCamera(clone);
-  AddExtraTurretsGuarded(clone, coll, "battle boat");
-  ApplyExtraModelGuarded(cloneTr);
-  if (!ListAdd(list, nc)) { Log("extra boat: could not add to playerCrafts; the copy stays unused"); return; }
-  g_cloneCraft = clone; g_cloneStock = stock; g_cloneLastSeen = -1;
+  SafeExtraCamera(d, clone);
+  AddExtraTurretsGuarded(clone, coll, "battle boat", d.slots);
+  StripLaunchersGuarded(clone, coll, "battle boat", d.strip);
+  ApplyExtraModelGuarded(d, cloneTr);
+  if (!ListAdd(list, nc)) { Log("extra boat: could not add %s to playerCrafts; the copy stays unused", d.cls.c_str()); return; }
+  d.craft = clone; d.stock = stock; d.nav = sharedNav; g_cloneLastPc = (void*)-1;
   Pin(clone); Pin(stock);
-  Log("extra boat: registered %s as playerCrafts[%d] (copy of '%s' entry %d, copy %p, GameObject '%s', stock was %s, parent %s, nav %s, preset %p, non-player name '%s')",
-      g_extraClass.c_str(), n, NameOf(stockGo).c_str(), at, clone, goName.c_str(), stockActive ? "active" : "inactive",
+  Log("extra boat: registered %s%s from %s as playerCrafts[%d] (copy of '%s' entry %d, copy %p, GameObject '%s', stock was %s, parent %s, nav %s, preset %p, non-player name '%s')",
+      d.cls.c_str(), d.placeholder ? " (PLACEHOLDER: its pack is missing)" : "", d.source.c_str(), n, NameOf(stockGo).c_str(), at, clone, goName.c_str(), stockActive ? "active" : "inactive",
       parent ? NameOf(Invoke(m_getGameObject, parent)).c_str() : "(root)", navWhere, *(void**)((char*)entry + oPreset), Str(*(void**)((char*)entry + oAlt)));
 }
+// Every boat once per GameManager (a boat that failed or came later is added by AddBoat on its own).
+static void ExtraBoatAdd(void* gm) {
+  if (!ExtraLookups()) { g_cloneGm = gm; return; }
+  static int offList = -2; if (offList == -2) offList = FieldOffset("Core", "GameManager", "playerCrafts");
+  if (offList < 0 || ListCount(*(void**)((char*)gm + offList)) <= 0) return;   // not filled yet: try again next time
+  g_cloneGm = gm;                                                      // one pass per GameManager
+  Log("extra boat: adding %d boat(s) to GameManager.playerCrafts (%d player boats now)", (int)g_boats.size(), ListCount(*(void**)((char*)gm + offList)));
+  for (size_t i = 0; i < g_boats.size(); i++) AddBoat(gm, g_boats[i]);   // by index: a load hook may add a placeholder meanwhile
+}
 static void EnsureExtraBoat() {                                        // idempotent: once per GameManager
-  if (g_extraClass.empty()) return;
+  if (g_boats.empty()) return;
   if (!g_boatSaveOk) {                                                 // without the save swap a save would hold a class vanilla cannot load
-    static bool told = false; if (!told) { told = true; Log("extra boat: the save hook is off (hull camo save lookups); the extra boat is off"); }
+    static bool told = false; if (!told) { told = true; Log("extra boat: the save hook is off (hull camo save lookups); the extra boats are off"); }
     return;
   }
   void* gm = GmInstance();
   if (gm && gm != g_cloneGm) ExtraBoatAdd(gm);
 }
 
+// A donor's family: its stock boat and every registered copy of it. They share the donor's nav world (when it sits
+// outside the boat) and only one of them may be live.
+static std::vector<void*> Family(const std::string& donor) {
+  std::vector<void*> v;
+  for (BoatDef& d : g_boats) if (d.craft && d.donor == donor)
+    for (void* c : { d.craft, d.stock }) if (c && Alive(c) && std::find(v.begin(), v.end(), c) == v.end()) v.push_back(c);
+  return v;
+}
+static const BoatDef* DonorBoatOf(void* pc) {                            // a boat whose donor family pc belongs to
+  if (pc) for (BoatDef& d : g_boats) if (d.craft && (d.craft == pc || d.stock == pc)) return &d;
+  return nullptr;
+}
 // CrewNavigation asks MeshNavigationManager.instance.findObject(boat GameObject), which matches objects[i].navigationProxy;
-// the nav world points at whichever of the two boats sails.
+// every nav world that names another member of the live boat's family is pointed at the live boat.
 static void* g_cloneMnm = nullptr;
-static void RepointNavManager(bool toCopy) {
+static void RepointNav(void* pc, const std::string& donor) {
   static void* fInst = nullptr; static int offObjects = -1, offProxy = -1; static void* m_refresh = nullptr;
   if (!fInst) {
     void* k = FindClass("Core.MeshNav", "MeshNavigationManager");
@@ -664,126 +833,92 @@ static void RepointNavManager(bool toCopy) {
   if (!fInst || offObjects < 0 || offProxy < 0) return;
   void* mnm = nullptr; il2cpp_field_static_get_value(fInst, &mnm);
   if (!mnm) return;                                                    // checked every tick: a battle may set the links after its start
-  void* stockGo = Invoke(m_getGameObject, g_cloneStock); void* cloneGo = Invoke(m_getGameObject, g_cloneCraft);
-  void* from = toCopy ? stockGo : cloneGo; void* to = toCopy ? cloneGo : stockGo;
+  void* to = Invoke(m_getGameObject, pc);
+  std::vector<void*> from;
+  for (void* c : Family(donor)) if (c != pc) from.push_back(Invoke(m_getGameObject, c));
   void* arr = *(void**)((char*)mnm + offObjects); int n = ArrLen(arr), moved = 0, there = 0;
   for (int i = 0; i < n; i++) {
     void* no = ArrAt(arr, i); if (!no) continue;
     void** p = (void**)((char*)no + offProxy);
     if (*p == to) there++;
-    if (*p != from) continue;
+    if (!*p || std::find(from.begin(), from.end(), *p) == from.end()) continue;
+    std::string was = Alive(*p) ? NameOf(*p) : std::string("?");
     SetRef(no, p, to); moved++;
     void* exc = nullptr; if (m_refresh) il2cpp_runtime_invoke(m_refresh, no, nullptr, &exc);
-    Log("extra boat: MeshNavigationManager %p: nav world '%s' now points at the %s (refreshDynamics %s)", mnm, NameOf(Invoke(m_getGameObject, no)).c_str(), toCopy ? "copy" : "stock boat", exc ? "threw" : "done");
+    Log("extra boat: MeshNavigationManager %p: nav world '%s' now points at '%s' (was '%s'; refreshDynamics %s)", mnm, NameOf(Invoke(m_getGameObject, no)).c_str(),
+        NameOf(to).c_str(), was.c_str(), exc ? "threw" : "done");
   }
-  if (!moved && mnm != g_cloneMnm) DLog("extra boat: MeshNavigationManager %p: %d nav worlds, %d already on the %s", mnm, n, there, toCopy ? "copy" : "stock boat");
+  if (!moved && mnm != g_cloneMnm) DLog("extra boat: MeshNavigationManager %p: %d nav worlds, %d already on '%s'", mnm, n, there, NameOf(to).c_str());
   g_cloneMnm = mnm;
 }
 
-// Only one of the two boats may be live: an active idle one keeps its crew AI scoring tasks against the shared nav
-// world, which then names the other boat ("Navigation object of ... is missing" every task). The one not sailed is
-// switched off; the copy's CrewAI.navigation.craft is pointed at the copy if it still names the stock boat.
-static void SettleCopy(int seen) {
+// Only one boat of a family may be live: an active idle one keeps its crew AI scoring tasks against the shared nav
+// world, which then names another boat ("Navigation object of ... is missing" every task). Every other active member is
+// switched off; a copy's CrewAI.navigation.craft that names another member of the family is pointed at the copy.
+static void SettleCopy(void* pc, const std::string& donor) {
   static void* m_isActive = nullptr; static int offNav = -1, offCraft = -1;
   if (!m_isActive) {
     void* go = FindClass("UnityEngine", "GameObject"); m_isActive = go ? FindMethod(go, "get_activeSelf", 0) : nullptr;
     offNav = FieldOffset(FindClass("Core", "CrewAI"), "navigation"); offCraft = FieldOffset(FindClass("Core", "CrewNavigation"), "craft");
     DLog("extra boat: settle lookups activeSelf %p CrewAI.navigation %d CrewNavigation.craft %d", m_isActive, offNav, offCraft);
   }
-  if (seen == 1 || seen == 2) {
-    void* idle = seen == 1 ? g_cloneStock : g_cloneCraft;
-    void* idleGo = Invoke(m_getGameObject, idle);
-    void* act = m_isActive ? Invoke(m_isActive, idleGo) : nullptr;
+  std::vector<void*> fam = Family(donor);
+  for (void* c : fam) {
+    if (c == pc) continue;
+    void* go = Invoke(m_getGameObject, c);
+    void* act = m_isActive ? Invoke(m_isActive, go) : nullptr;
     if (act && *(bool*)((char*)act + 0x10)) {
-      bool off = false; void* a[1] = { &off }; Invoke(m_setActive, idleGo, a);
-      Log("extra boat: the %s was still active while the %s sails; switched it off", seen == 1 ? "stock boat" : "copy", seen == 1 ? "copy" : "stock boat");
+      bool off = false; void* a[1] = { &off }; Invoke(m_setActive, go, a);
+      Log("extra boat: '%s' was still active while '%s' sails; switched it off", NameOf(go).c_str(), NameOf(Invoke(m_getGameObject, pc)).c_str());
     }
   }
   if (offNav < 0 || offCraft < 0) return;
-  for (int side = 0; side < 2; side++) {                               // log both boats' crew nav craft, fix the copy's
-    void* ai = FindChildComponent(side ? g_cloneStock : g_cloneCraft, "Core", "CrewAI");
+  static std::map<void*, void*> lastCraft;
+  for (BoatDef& d : g_boats) {
+    if (!d.craft || d.donor != donor || !Alive(d.craft)) continue;
+    void* ai = FindChildComponent(d.craft, "Core", "CrewAI");
     void* cn = ai ? *(void**)((char*)ai + offNav) : nullptr;
-    void** pc = cn ? (void**)((char*)cn + offCraft) : nullptr;
-    const char* who = !pc ? "none" : *pc == g_cloneCraft ? "the copy" : *pc == g_cloneStock ? "the stock boat" : "other";
-    static void* lastCraft[2] = {}; if (pc && *pc == lastCraft[side]) continue;
-    if (pc) lastCraft[side] = *pc;
-    DLog("extra boat: %s boat's CrewAI %p navigation.craft = %s (%p)", side ? "stock" : "copy", ai, who, pc ? *pc : nullptr);
-    if (!side && pc && *pc == g_cloneStock) { SetRef(cn, pc, g_cloneCraft); lastCraft[0] = g_cloneCraft; Log("extra boat: copy's CrewAI.navigation.craft pointed at the copy"); }
+    void** p = cn ? (void**)((char*)cn + offCraft) : nullptr;
+    if (!p || *p == lastCraft[d.craft]) continue;
+    lastCraft[d.craft] = *p;
+    DLog("extra boat: %s's CrewAI %p navigation.craft = %p (%s)", d.cls.c_str(), ai, *p, *p == d.craft ? "its own boat" : "another boat");
+    if (*p != d.craft && std::find(fam.begin(), fam.end(), *p) != fam.end()) {
+      SetRef(cn, p, d.craft); lastCraft[d.craft] = d.craft;
+      Log("extra boat: %s's CrewAI.navigation.craft pointed at its own boat", d.cls.c_str());
+    }
   }
 }
 
-// ---- ownership: extra_boat_grant=1 does what the boat shop's purchase does (RosterManagerBoatType.purchaseByIndex),
-// without the RP: select the copy, CampaignManager.initCraft (hull name, crew, camo), CampaignState.addCraft, then put
-// the previous boat back. Only on the campaign map (not in battle, not on the loadout screen), when the campaign does
-// not own the extra class yet.
+// ---- ownership: BoatTypeRosterFillMissing gives the player every class in playerCrafts (that is how a new boat is
+// granted). Which boats the campaign owns is logged when it changes.
 static void* CampaignCurrent() {
   static void* f = nullptr; if (!f) { void* k = FindClass("Core.Campaign", "CampaignState"); f = k ? il2cpp_class_get_field_from_name(k, "_current") : nullptr; }
   void* v = nullptr; if (f) il2cpp_field_static_get_value(f, &v);
   return v;
 }
-static std::string OwnedBoats(void* state, int offLoadouts, bool* hasExtra) {
+static std::string OwnedBoats(void* state, int offLoadouts, std::set<std::string>* classes) {
   void* list = *(void**)((char*)state + offLoadouts); std::string s; int n = ListCount(list);
-  if (hasExtra) *hasExtra = false;
   for (int i = 0; i < n; i++) {
     void* c = ListAt(list, i); std::string cls = CollClass(c);
-    if (hasExtra && cls == g_extraClass) *hasExtra = true;
+    if (classes) classes->insert(cls);
     s += (i ? ", " : "") + cls + ":" + CollName(c);
   }
   return s;
 }
-static void ExtraGrantTick() {
-  static bool done = false;
-  if (!g_extraGrant || done || !g_cloneCraft || !g_boatSaveOk || EngagementInstance()) return;
-  static void *kState = nullptr, *m_add = nullptr, *m_init = nullptr, *m_select = nullptr, *fCcm = nullptr; static int offLoadouts = -1, offSel = -1;
-  if (!kState) {
-    kState = FindClass("Core.Campaign", "CampaignState");
-    m_add = kState ? FindMethod(kState, "addCraft", 1) : nullptr; offLoadouts = FieldOffset(kState, "craftLoadouts");
-    void* cm = FindClass("Core.Campaign", "CampaignManager"); m_init = cm ? FindMethod(cm, "initCraft", 0) : nullptr;
-    void* gk = FindClass("Core", "GameManager"); m_select = gk ? FindMethod(gk, "selectCraft", 1, "Core.CombatEntity") : nullptr; offSel = FieldOffset(gk, "playerSelectedCraft");
-    void* ck = FindClass("Core.Customization", "CraftCustomizationManager"); fCcm = ck ? il2cpp_class_get_field_from_name(ck, "instance") : nullptr;
-    if (!m_add || offLoadouts < 0 || !m_init || !m_select || offSel < 0) {
-      Log("extra boat: grant lookups failed (addCraft %p craftLoadouts +%d initCraft %p selectCraft %p playerSelectedCraft +%d); no grant", m_add, offLoadouts, m_init, m_select, offSel);
-      done = true; return;
-    }
-  }
-  void* state = CampaignCurrent(); void* gm = GmInstance();
-  if (!state || !gm || gm != g_cloneGm) return;
-  void* ccm = nullptr; if (fCcm) il2cpp_field_static_get_value(fCcm, &ccm);
-  if (ccm && *(void**)((char*)ccm + 0x10)) return;                   // the loadout screen is open (the static is never cleared; m_CachedPtr is 0 once destroyed)
-  void* prev = *(void**)((char*)gm + offSel);
-  if (!prev) return;
-  bool has = false; std::string before = OwnedBoats(state, offLoadouts, &has);
-  done = true;                                                         // one try per session
-  if (has) { Log("extra boat: the campaign already owns %s (%s); no grant", g_extraClass.c_str(), before.c_str()); return; }
-  void* exc = nullptr; void* a[1] = { g_cloneCraft };
-  il2cpp_runtime_invoke(m_select, gm, a, &exc);
-  if (exc) { Log("extra boat: grant: selectCraft(copy) threw; nothing granted"); return; }
-  il2cpp_runtime_invoke(m_init, nullptr, nullptr, &exc);
-  bool initOk = !exc;
-  void* coll = CollOf(g_cloneCraft);
-  // initCraft's hull name is fixed per boat type (prefix-code`name), so the copy would get the stock boat's; the lost
-  // check (CampaignState.isCraftLost) matches names with Contains, so one sinking would mark both lost. The extra
-  // class goes before the backtick: PT-109`X -> PT-109B`X, neither name containing the other.
-  if (coll && initOk) {
-    std::string n = CollName(coll); size_t t = n.find('`');
-    if (t != std::string::npos && (t == 0 || n[t - 1] != 'B')) SetRef(coll, (char*)coll + g_xc.offName, il2cpp_string_new((n.substr(0, t) + "B" + n.substr(t)).c_str()));
-  }
-  void* aa[1] = { coll }; exc = nullptr;
-  if (coll && initOk) il2cpp_runtime_invoke(m_add, state, aa, &exc);
-  bool has2 = false; OwnedBoats(state, offLoadouts, &has2);
-  bool addOk = coll && initOk && !exc && has2;
-  bool off = false; void* ao[1] = { &off };
-  Invoke(m_setActive, Invoke(m_getGameObject, g_cloneCraft), ao);     // as purchaseByIndex leaves the boat it bought
-  void* ap[1] = { prev }; exc = nullptr; il2cpp_runtime_invoke(m_select, gm, ap, &exc);
-  bool backOk = !exc;
-  if (prev != g_cloneCraft) Invoke(m_setActive, Invoke(m_getGameObject, prev), ao);
-  Log("extra boat: %s %s (initCraft %s, hull name '%s', addCraft %s, previous boat '%s' selected again %s). Owned before: %s; now: %s",
-      addOk ? "granted" : "NOT granted", g_extraClass.c_str(), initOk ? "ok" : "THREW", CollName(coll).c_str(), addOk ? "ok" : exc ? "THREW" : !initOk ? "skipped" : "returned without adding it (a dead boat of that name?)", NameOf(Invoke(m_getGameObject, prev)).c_str(),
-      backOk ? "ok" : "THREW", before.c_str(), OwnedBoats(state, offLoadouts, nullptr).c_str());
+static void OwnedBoatsLog() {
+  static int off = -2; if (off == -2) off = FieldOffset("Core.Campaign", "CampaignState", "craftLoadouts");
+  void* state = off >= 0 ? CampaignCurrent() : nullptr;
+  if (!state) return;
+  std::set<std::string> owned; std::string all = OwnedBoats(state, off, &owned);
+  static std::string told; if (all == told) return;
+  told = all;
+  std::string mine;
+  for (const BoatDef& d : g_boats) if (d.craft) mine += " " + d.cls + (owned.count(d.cls) ? " owned;" : " not owned yet (the roster adds it);");
+  Log("extra boat: the campaign owns %s. Extra boats:%s", all.c_str(), mine.empty() ? " none registered" : mine.c_str());
 }
 
 // ---- loadout screen: CraftCustomizationManager.Awake picks its showroom boat by EntityType, so the donor's; while the
-// copy is the selected boat, that showroom boat takes the extra class for this visit (the showroom is rebuilt each
+// copy is the selected boat, that showroom boat takes the copy's class for this visit (the showroom is rebuilt each
 // visit), so the screen loads and writes the extra boat's own entry.
 // The loadout list's rows are a premade pool (SlotGroupUI.slots +0x20, serialized); fillSlots 0x18090C9E0 indexes it for
 // every listed weapon system without checking its size, so 4 more slots throw ArgumentOutOfRange and leave the rows stuck
@@ -875,7 +1010,7 @@ static void SafeGrowMinimapCircles() {
 // are ON within 2 m of it (with the boat-side proxy that drives each, DynamicBlocker.update 0x18085DB20), and the fire
 // control's obstruction for the slot (TurretCaster.obstruction +0x1C, 3 = blocked by our own boat). Once per battle: how
 // the DynamicBlockers pair (refreshDynamics zips both proxy lists sorted by treeID, so injected gun clones can shift it).
-static void ForeGunDiag() {
+static void ForeGunDiag(BoatDef& live) {
   static bool tried = false, ok = false;
   static void *mGetPos = nullptr, *mInvPt = nullptr, *mInHier = nullptr;
   static int oWm = -1, oSys = -1, oSel = -1, oSeats = -1, oDyn = -1, oTree = -1, oCasters = -1;
@@ -891,14 +1026,14 @@ static void ForeGunDiag() {
     Log("fore diag: %s (pos %p invPt %p inHier %p wm %d sys %d sel %d seats %d dyn %d tree %d casters %d)", ok ? "ready" : "a lookup failed, off",
         mGetPos, mInvPt, mInHier, oWm, oSys, oSel, oSeats, oDyn, oTree, oCasters);
   }
-  if (!ok || !g_cloneCraft || !EngagementInstance() || PlayerCraft() != g_cloneCraft) return;
-  static void* battle = nullptr; static int lines = 0;
+  if (!ok || !EngagementInstance()) return;
+  static void* battle = nullptr; static int lines = 0, calls = 0;
   void* eng = EngagementInstance();
-  bool fresh = eng != battle; if (fresh) { battle = eng; lines = 0; }
-  if (lines >= 60) return;
+  bool fresh = eng != battle; if (fresh) { battle = eng; lines = 0; calls = 0; }
+  if (lines >= 200 || (calls++ % 6 != 0)) return;                    // every 30 s (called every 5 s)
   auto active = [&](void* comp) { if (!Alive(comp)) return false; void* r = Invoke(mInHier, Invoke(m_getGameObject, comp)); return r && *(bool*)((char*)r + 0x10); };
   auto tree = [&](void* np) { void* t = np ? *(void**)((char*)np + oTree) : nullptr; return t ? Str(t) : std::string("-"); };
-  void* dyn = g_cloneNav && Alive(g_cloneNav) ? *(void**)((char*)g_cloneNav + oDyn) : nullptr;
+  void* dyn = live.nav && Alive(live.nav) ? *(void**)((char*)live.nav + oDyn) : nullptr;
   if (fresh && dyn) {
     int n = ListCount(dyn), none = 0, diff = 0, dead = 0, on = 0;
     for (int i = 0; i < n; i++) {
@@ -910,11 +1045,13 @@ static void ForeGunDiag() {
     }
     Log("fore diag: nav world has %d deck blockers: %d paired to a proxy with another treeID, %d with no proxy, %d with a destroyed proxy, %d on now", n, diff, none, dead, on); lines++;
   }
-  void* craftTr = Invoke(m_getTransform, g_cloneCraft);
-  void* wm = *(void**)((char*)g_cloneCraft + oWm); void* sys = wm ? *(void**)((char*)wm + oSys) : nullptr;
-  V3 navPos = dyn ? GetV3(mGetPos, Invoke(m_getTransform, g_cloneNav)) : V3{ 0, 0, 0 };
+  void* craftTr = Invoke(m_getTransform, live.craft);
+  void* wm = *(void**)((char*)live.craft + oWm); void* sys = wm ? *(void**)((char*)wm + oSys) : nullptr;
+  V3 navPos = dyn ? GetV3(mGetPos, Invoke(m_getTransform, live.nav)) : V3{ 0, 0, 0 };
   for (int i = 0; i < ArrLen(sys); i++) {
-    void* ws = ArrAt(sys, i); if (!ws || NameOf(ws) != "BoatWeaponSlot_MainGun_Fore") continue;
+    void* ws = ArrAt(sys, i); if (!ws) continue;
+    std::string wn = NameOf(ws);                                       // the fore gun, the stock tubs and every added slot
+    if (wn != "BoatWeaponSlot_MainGun_Fore" && wn != "Left Turret" && wn != "Right Turret" && std::find(g_xtAdded.begin(), g_xtAdded.end(), ws) == g_xtAdded.end()) continue;
     void* gm = *(void**)((char*)ws + oSel); if (!gm) continue;
     void* seats = *(void**)((char*)gm + oSeats);
     std::string text;
@@ -940,7 +1077,7 @@ static void ForeGunDiag() {
         text += buf;
       }
     }
-    void* fcm = oCasters >= 0 ? FindChildComponent(g_cloneCraft, "Core", "FireControlMaster") : nullptr;
+    void* fcm = oCasters >= 0 ? FindChildComponent(live.craft, "Core", "FireControlMaster") : nullptr;
     void* casters = fcm ? *(void**)((char*)fcm + oCasters) : nullptr;
     for (int c = 0; c < ListCount(casters); c++) {
       void* tc = ListAt(casters, c); if (!tc || *(void**)((char*)tc + 0x10) != ws) continue;
@@ -954,7 +1091,8 @@ static void ForeGunDiag() {
 }
 static void SafeForeGunDiag() {
   static int faults = 0; if (faults >= 3) return;
-  __try { ForeGunDiag(); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("fore diag: faults; off"); }
+  BoatDef* live = LiveBoat(); if (!live) return;
+  __try { ForeGunDiag(*live); } __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("fore diag: faults; off"); }
 }
 // VisualReactor.checkDamage 0x180A05EC0 shows matDamage (the red throb) while healthPart._hp (+0x40) <= 0 and nothing
 // is exploding; OnEnable 0x180A05590 sets healthPart = gun.weaponSystem.hull. Every second: each extra slot's gun, its
@@ -1004,59 +1142,68 @@ static void (*g_ccmAwakeOrig)(void*, void*) = nullptr;
 static bool SwapMethodPointer(void* mi, void* hook, void** orig);     // wm_hull_camo.h
 static void CcmRelabel(void* self) {
   static int offSel = -2;
-  {
-    if (offSel == -2) offSel = FieldOffset("Core.Customization", "CraftCustomizationManager", "selectedCraft");
-    void* sel = offSel >= 0 ? *(void**)((char*)self + offSel) : nullptr;
-    void* pc = PlayerCraft();
-    void* coll = CollOf(sel);
-    if (pc != g_cloneCraft) { DLog("showroom: Awake, the selected boat is not %s; showroom '%s' keeps class %s", g_extraClass.c_str(), sel ? NameOf(Invoke(m_getGameObject, sel)).c_str() : "-", CollClass(coll).c_str()); return; }
-    if (!coll) { Log("showroom: Awake, the showroom boat has no CustomCollection; not relabelled"); return; }
-    std::string was = CollClass(coll);
-    SetCollClass(coll, g_extraClass);
-    ApplyExtraModelGuarded(Invoke(m_getTransform, sel), true);           // the showroom is rebuilt each visit, so each visit
-    AddExtraTurretsGuarded(sel, coll, "loadout screen");
-    SafeGrowSlotRows(self, (int)(sizeof kExtraTurrets / sizeof kExtraTurrets[0]));
-    Log("showroom: Awake relabelled '%s' %s -> %s (if the game's 'Attempting craft load from save' line in Player.log names %s, it ran too early)",
-        NameOf(Invoke(m_getGameObject, sel)).c_str(), was.c_str(), g_extraClass.c_str(), was.c_str());
-  }
+  if (offSel == -2) offSel = FieldOffset("Core.Customization", "CraftCustomizationManager", "selectedCraft");
+  void* sel = offSel >= 0 ? *(void**)((char*)self + offSel) : nullptr;
+  void* coll = CollOf(sel);
+  BoatDef* d = LiveBoat();
+  if (!d) { DLog("showroom: Awake, the selected boat is not an extra boat; showroom '%s' keeps class %s", sel ? NameOf(Invoke(m_getGameObject, sel)).c_str() : "-", CollClass(coll).c_str()); return; }
+  if (!coll) { Log("showroom: Awake, the showroom boat has no CustomCollection; not relabelled"); return; }
+  std::string was = CollClass(coll);
+  SetCollClass(coll, d->cls);
+  ApplyExtraModelGuarded(*d, Invoke(m_getTransform, sel), true);       // the showroom is rebuilt each visit, so each visit
+  AddExtraTurretsGuarded(sel, coll, "loadout screen", d->slots);
+  StripLaunchersGuarded(sel, coll, "loadout screen", d->strip);
+  if (!d->slots.empty()) SafeGrowSlotRows(self, (int)d->slots.size());
+  Log("showroom: Awake relabelled '%s' %s -> %s (if the game's 'Attempting craft load from save' line in Player.log names %s, it ran too early)",
+      NameOf(Invoke(m_getGameObject, sel)).c_str(), was.c_str(), d->cls.c_str(), was.c_str());
 }
 static void Hooked_CcmAwake(void* self, void* mi) {
   g_ccmAwakeOrig(self, mi);
   static int faults = 0;
-  if (g_extraClass.empty() || !g_cloneCraft || faults >= 3) return;
+  if (g_boats.empty() || faults >= 3) return;
   __try { CcmRelabel(self); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("showroom: faults while relabelling; off"); }
 }
 
 // ---- loading: CustomCollection.setDataBlock (called directly from a dozen places, so a code detour). A data proxy
-// (an owned-boat entry, GameObject "Proxy CollectionObject ...") that carries MOD_BOAT takes the extra class; a live
-// boat keeps the class it had. Either way the key is removed, so a stock boat never inherits it.
+// (an owned-boat entry, GameObject "Proxy CollectionObject ...") that carries MOD_BOAT takes that boat's class; a live
+// boat keeps the class it had. Either way the key is removed, so a stock boat never inherits it. An entry whose boat no
+// pack defines gets a placeholder boat (a plain copy of the donor it was saved as), so the save keeps it.
 static void (*g_setDataBlockOrig)(void*, void*, void*) = nullptr;
 static void AfterSetDataBlock(void* self, void* beforeStr) {      // beforeStr: the managed class string before the call
   std::string go = NameOf(Invoke(m_getGameObject, self));
   bool proxy = go.compare(0, 22, "Proxy CollectionObject") == 0;
   std::string before = beforeStr ? std::string(Str(beforeStr)) : std::string();
-  // A live boat that had the extra class keeps it, key or not: a loadout preset saved from the donor carries the donor
+  // A live boat that had a copy's class keeps it, key or not: a loadout preset saved from the donor carries the donor
   // class, and the loadout screen would then save over the donor's entry.
-  if (!proxy && before == g_extraClass && CollClass(self) != g_extraClass) {
+  if (!proxy && BoatOfClass(before) && CollClass(self) != before) {
     std::string said = CollClass(self);
-    SetCollClass(self, g_extraClass);
-    Log("boat load: live boat '%s' kept %s (the data said %s)", go.c_str(), g_extraClass.c_str(), said.c_str());
+    SetCollClass(self, before);
+    Log("boat load: live boat '%s' kept %s (the data said %s)", go.c_str(), before.c_str(), said.c_str());
   }
   void* ka[1] = { il2cpp_string_new(kBoatKey) };
   void* p = Invoke(g_xc.getCustom, self, ka);
   if (!p) return;
   std::string want = Str(*(void**)((char*)p + g_xc.offPValue));
   std::string now = CollClass(self);
-  if (want != g_extraClass) {                                          // another donor's extra boat: an entry keeps its key for that day
-    if (!proxy) Invoke(g_xc.removeCustom, self, ka);
-    Log("boat load: '%s' carries %s=%s, not this game's extra boat (%s); left as %s", go.c_str(), kBoatKey, want.c_str(), g_extraClass.c_str(), now.c_str());
-    return;
+  BoatDef* d = BoatOfClass(want, true);
+  if (!d) {
+    bool known = false; for (const BoatDef& b : g_boats) if (SameText(b.cls, want)) known = true;   // a refused boat
+    if (!proxy || known || !BoatIdOk(want) || now.empty()) {
+      if (!proxy) Invoke(g_xc.removeCustom, self, ka);
+      Log("boat load: '%s' carries %s=%s, which is not a usable boat here; left as %s%s", go.c_str(), kBoatKey, want.c_str(), now.c_str(), proxy ? ", key kept" : "");
+      return;
+    }
+    BoatDef ph; ph.cls = want; ph.donor = now; ph.title = want + " (pack missing)"; ph.placeholder = true; ph.source = "a save (no pack defines it)";
+    g_boats.push_back(ph); d = &g_boats.back();
+    Log("boat load: '%s' (%s) carries %s=%s but no pack has boat %s; kept as a placeholder copy of %s", go.c_str(), CollName(self).c_str(), kBoatKey, want.c_str(), want.c_str(), now.c_str());
   }
   if (proxy) {                                                         // the game looks the class up in playerCrafts next: register first
     EnsureExtraBoat();
-    if (!g_cloneCraft || g_cloneGm != GmInstance()) {
-      Log("boat load: owned-boat entry '%s' carries %s=%s but the copy is not registered; left as %s, key kept", go.c_str(), kBoatKey, want.c_str(), now.c_str());
+    void* gm = GmInstance();
+    if (!d->craft && gm && g_cloneGm == gm && g_boatSaveOk) AddBoat(gm, *d);   // the pass for this GameManager ran before this boat existed
+    if (!d->craft || d->refused || g_cloneGm != gm) {
+      Log("boat load: owned-boat entry '%s' carries %s=%s but that boat is not registered; left as %s, key kept", go.c_str(), kBoatKey, want.c_str(), now.c_str());
       return;
     }
   }
@@ -1069,9 +1216,9 @@ static void Hooked_SetDataBlock(void* self, void* data, void* mi) {
   void* before = (g_xc.ok && self) ? *(void**)((char*)self + g_xc.offClass) : nullptr;   // on the stack, so the GC keeps it
   g_setDataBlockOrig(self, data, mi);
   static int faults = 0;
-  if (g_extraClass.empty() || !g_xc.ok || !self || faults >= 3) return;
+  if (!g_xc.ok || !self || faults >= 3) return;                     // with no boat defined too: a saved MOD_BOAT still gets its placeholder
   __try { AfterSetDataBlock(self, before); }
-  __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("boat load: faults; the extra boat may load as the donor class"); }
+  __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("boat load: faults; extra boats may load as their donor class"); }
 }
 
 static void ExtraBoatInstall() {
@@ -1086,13 +1233,18 @@ static void ExtraBoatInstall() {
   void* kc = FindClass("Core.Customization", "CustomCollection");
   void* sdb = kc ? FindMethod(kc, "setDataBlock", 1) : nullptr;
   g_setDataBlockOrig = sdb ? (void (*)(void*, void*, void*))Detour(*(void**)sdb, (void*)&Hooked_SetDataBlock, kSetDataBlock, 15, "CustomCollection.setDataBlock") : nullptr;
-  if (!g_setDataBlockOrig) Log("extra boat: the load hook failed; a saved %s loads as %s", g_extraClass.c_str(), g_cloneWanted.c_str());
+  if (!g_setDataBlockOrig) Log("extra boat: the load hook failed; saved extra boats load as their donors");
   static const unsigned char kItemBoatCtor[15] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30 };
   void* kib = FindClass("Core.BoatTypeManagement", "ItemBoatType");
   void* ibc = kib ? il2cpp_class_get_method_from_name(kib, ".ctor", 1) : nullptr;
   g_itemBoatCtorOrig = ibc ? (void (*)(void*, void*, void*))Detour(*(void**)ibc, (void*)&Hooked_ItemBoatCtor, kItemBoatCtor, 15, "ItemBoatType.ctor") : nullptr;
-  if (!g_itemBoatCtorOrig) Log("extra boat: roster card hook failed; the %s card shows the %s picture and label", g_extraClass.c_str(), g_cloneWanted.c_str());
-  Log("extra boat: on, %s = a copy of %s (save key %s, grant %s)", g_extraClass.c_str(), g_cloneWanted.c_str(), kBoatKey, g_extraGrant ? "on" : "off");
+  if (!g_itemBoatCtorOrig) Log("extra boat: roster card hook failed; the extra boats' cards show their donor's picture and label");
+  { void* krm = FindClass("Core.CharacterManagement", "RosterManagerCharacters");
+    void* oe = krm ? il2cpp_class_get_method_from_name(krm, "OnEnable", 0) : nullptr;
+    if (!oe || !SwapMethodPointer(oe, (void*)&Hooked_RmcOnEnable, (void**)&g_rmcOnEnableOrig)) Log("crew header: hook failed; pack boats show the donor's title on the crew screen"); }
+  std::string all; for (const BoatDef& d : g_boats) all += " " + d.cls + " = a copy of " + d.donor + " (" + d.source + ");";
+  if (g_boats.empty()) Log("extra boat: no boat defined; the load hook is on so a saved %s boat whose pack is gone loads as a placeholder", kBoatKey);
+  else Log("extra boat: on, %d boat(s):%s save key %s", (int)g_boats.size(), all.c_str(), kBoatKey);
 }
 
 // ---- boat roster: BoatTypeRosterFillMissing spawns a fresh boat for every playerCrafts class the reserve and active
@@ -1129,6 +1281,9 @@ static void GrowRosterPanels() {
     if (!p) continue;
     int* sz = (int*)((char*)p + offSize);                              // Vector2Int; Capacity = x * y
     int cap = sz[0] * sz[1];
+    static std::set<std::string> seen;
+    char key[96]; snprintf(key, sizeof key, "%p %dx%d %d/%d", p, sz[0], sz[1], boats, owned);
+    if (seen.insert(key).second) Log("boat roster: panel '%s' %dx%d, %d owned boats, room wanted %d", NameOf(Invoke(m_getGameObject, p)).c_str(), sz[0], sz[1], owned, boats - 1);
     if (cap <= 1 || cap >= boats - 1) continue;                        // the active panel holds 1
     int wasX = sz[0], wasY = sz[1];
     int& grow = sz[0] >= sz[1] ? sz[0] : sz[1];
@@ -1147,15 +1302,15 @@ static void SafeGrowRosterPanels() {
 // ---- scaled extra boat: every crew/deck link is in the boat's local space, so scaling the copy's root keeps the shared
 // nav world valid; only the crew models grow with it. Each crew member under the copy is held at 1/scale (normal size);
 // one that left the boat (overboard) goes back to 1. Every frame, so new crew never show giant.
-static void ScaleCrewTick() {
+static void ScaleCrewTick(BoatDef& d) {
   static int oCrew = -2, oList = -2;
   if (oCrew == -2) { oCrew = FieldOffset("Core", "CombatEntity", "crewManager"); oList = FieldOffset("Core", "CrewManager", "crew"); }
   if (oCrew < 0 || oList < 0) return;
-  void* mgr = *(void**)((char*)g_cloneCraft + oCrew);
+  void* mgr = *(void**)((char*)d.craft + oCrew);
   void* list = mgr ? *(void**)((char*)mgr + oList) : nullptr;
   int n = list ? ListCount(list) : 0;
-  void* boatTr = Invoke(m_getTransform, g_cloneCraft);
-  float inv = 1.0f / g_extraScale;
+  void* boatTr = Invoke(m_getTransform, d.craft);
+  float inv = 1.0f / d.scale;
   static int shrunk = 0, freed = 0;
   for (int i = 0; i < n; i++) {
     void* cm = ListAt(list, i);
@@ -1173,16 +1328,17 @@ static void ScaleCrewTick() {
 }
 static void SafeScaleCrewTick() {
   static int faults = 0;
-  if (g_extraScale == 1.0f || !g_cloneCraft || faults >= 3 || PlayerCraft() != g_cloneCraft) return;
+  BoatDef* live = LiveBoat();
+  if (!live || live->scale == 1.0f || faults >= 3) return;
   static LARGE_INTEGER last = {}; if (last.QuadPart && PerfMs(last) < 8.0) return;   // OnGUI runs several times a frame, on several hosts
   QueryPerformanceCounter(&last);
-  __try { ScaleCrewTick(); }
+  __try { ScaleCrewTick(*live); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra boat: faults while scaling crew; off"); }
 }
 // ---- tougher extra boat: every hull part of the copy (HealthPart.register, combatEntity == the copy) is held at
-// multiplierMAX = extra_boat_hp. The game resets the multiplier when the boat is reset for a battle (HealthPart.forceStart);
+// multiplierMAX = [boat] hp. The game resets the multiplier when the boat is reset for a battle (HealthPart.forceStart);
 // the current HP is scaled by the same ratio, so a damaged part keeps its share of HP and nothing is healed. Every 0.5 s.
-static void ToughenTick() {
+static void ToughenTick(BoatDef& d) {
   static void* fReg = nullptr; static int oEnt = -2, oMult = -1, oHp = -1, oPar = -1, oMulHp = -1;
   if (oEnt == -2) {
     void* hp = FindClass("Core", "HealthPart");
@@ -1192,24 +1348,24 @@ static void ToughenTick() {
     if (!fReg || oEnt < 0 || oMult < 0 || oHp < 0) Log("extra boat: HealthPart lookups failed (register %p entity %d mult %d hp %d); the copy keeps stock HP", fReg, oEnt, oMult, oHp);
   }
   if (!fReg || oEnt < 0 || oMult < 0 || oHp < 0) return;
-  // forceStart gives each part the boat type's multiplierHP: extra_boat_hp multiplies that, it does not replace it
-  void* par = oPar >= 0 ? *(void**)((char*)g_cloneCraft + oPar) : nullptr;
+  // forceStart gives each part the boat type's multiplierHP: [boat] hp multiplies that, it does not replace it
+  void* par = oPar >= 0 ? *(void**)((char*)d.craft + oPar) : nullptr;
   float base = par && oMulHp >= 0 ? *(float*)((char*)par + oMulHp) : 1.0f; if (!(base > 0)) base = 1.0f;
-  float target = base * g_extraHp;
+  float target = base * d.hp;
   // The copy's parts, found every 5 s: by combatEntity, or by sitting under the copy (in case a part's entity is not set).
-  static std::vector<void*> parts; static DWORD findAt = 0; static int byEntity = 0, byTree = 0, inReg = 0;
+  static std::vector<void*> parts; static DWORD findAt = 0; static int byEntity = 0, byTree = 0, inReg = 0; static void* partsOf = nullptr;
   DWORD now = GetTickCount();
-  if (!findAt || (LONG)(now - findAt) >= 5000) {
-    findAt = now; parts.clear(); byEntity = byTree = 0;
+  if (!findAt || (LONG)(now - findAt) >= 5000 || partsOf != d.craft) {  // and at once when another boat is live
+    findAt = now; parts.clear(); byEntity = byTree = 0; partsOf = d.craft;
     void* list = nullptr; il2cpp_field_static_get_value(fReg, &list);
     inReg = list ? ListCount(list) : 0;
-    void* boatTr = Invoke(m_getTransform, g_cloneCraft);
+    void* boatTr = Invoke(m_getTransform, d.craft);
     for (int i = 0; i < inReg; i++) {
       void* part = ListAt(list, i);
       if (!part) continue;
       void* ent = *(void**)((char*)part + oEnt);
-      if (ent == g_cloneCraft) { parts.push_back(part); byEntity++; continue; }
-      if (ent && ent != g_cloneStock) continue;                        // another boat's part (a copied part may still name the stock boat)
+      if (ent == d.craft) { parts.push_back(part); byEntity++; continue; }
+      if (ent && ent != d.stock) continue;                        // another boat's part (a copied part may still name the stock boat)
       void* tr = Invoke(m_getTransform, part);
       if (tr && boatTr && IsUnder(tr, boatTr)) { parts.push_back(part); byTree++; }
     }
@@ -1222,9 +1378,9 @@ static void ToughenTick() {
     if (m <= 0) { skipped++; continue; }
     before += h; h *= target / m; m = target; after += h; changed++;
   }
-  if (changed) Log("extra boat: %d hull parts at x%.2f HP (type x%.2f, extra_boat_hp x%.2f; current HP %.0f -> %.0f)", changed, target, base, g_extraHp, before, after);
+  if (changed) Log("extra boat: %s: %d hull parts at x%.2f HP (type x%.2f, hp x%.2f; current HP %.0f -> %.0f)", d.cls.c_str(), changed, target, base, d.hp, before, after);
   static DWORD diagAt = 0;                                             // says why nothing changed, every 30 s in battle
-  if (!changed && EngagementInstance() && PlayerCraft() == g_cloneCraft && (!diagAt || (LONG)(now - diagAt) >= 30000)) {
+  if (!changed && EngagementInstance() && (!diagAt || (LONG)(now - diagAt) >= 30000)) {
     diagAt = now;
     Log("extra boat: hull check: %d parts in HealthPart.register, the copy's %d (%d by entity, %d under the boat), multiplier %.2f..%.2f (target %.2f, %d at 0 skipped), HP sum %.0f",
         inReg, (int)parts.size(), byEntity, byTree, parts.empty() ? 0.0f : mLo, parts.empty() ? 0.0f : mHi, target, skipped, hpSum);
@@ -1232,25 +1388,25 @@ static void ToughenTick() {
 }
 static void SafeToughenTick() {
   static int faults = 0; static DWORD next = 0;
-  if (g_extraHp == 1.0f || !g_cloneCraft || faults >= 3) return;
+  BoatDef* live = LiveBoat();
+  if (!live || live->hp == 1.0f || faults >= 3) return;
   DWORD now = GetTickCount(); if (next && (LONG)(now - next) < 0) return; next = now + 500;
-  __try { ToughenTick(); }
+  __try { ToughenTick(*live); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++faults >= 3) Log("extra boat: faults while toughening the hull; off"); }
 }
 static void LogScaledRide() {                                          // where the scaled hull floats: root height, every 5 s in battle
-  if (g_extraScale == 1.0f || !g_cloneCraft || !EngagementInstance() || PlayerCraft() != g_cloneCraft) return;
-  void* p = Invoke(m_getLocalPos, Invoke(m_getTransform, g_cloneCraft));
-  if (p) { V3 v = *(V3*)((char*)p + 0x10); Log("extra boat: scaled x%.2f riding at y %.2f (pos %.0f, %.0f)", g_extraScale, v.y, v.x, v.z); }
+  BoatDef* live = LiveBoat();
+  if (!live || live->scale == 1.0f || !EngagementInstance()) return;
+  void* p = Invoke(m_getLocalPos, Invoke(m_getTransform, live->craft));
+  if (p) { V3 v = *(V3*)((char*)p + 0x10); Log("extra boat: %s scaled x%.2f riding at y %.2f (pos %.0f, %.0f)", live->cls.c_str(), live->scale, v.y, v.x, v.z); }
 }
 
-// Called from OnGuiTick (game thread): install, add the copy once per GameManager, then keep the two boats apart.
+// Called from OnGuiTick (game thread): install, add the copies once per GameManager, then keep each donor family apart.
 static void BoatCloneTick() {
-  if (g_cloneWanted.empty()) return;
-  if (g_extraClass.empty()) g_extraClass = g_cloneWanted + "B";
   ExtraBoatInstall();
   SafeScaleCrewTick();
   SafeToughenTick();
-  if (g_cloneCraft && PlayerCraft() == g_cloneCraft) SafeGrowMinimapCircles();
+  if (LiveBoat()) SafeGrowMinimapCircles();
   SafeExtraCameraTick();
   SafeExtraHullCheck();
   SafeSailsTick();
@@ -1262,34 +1418,40 @@ static void BoatCloneTick() {
   LogScaledRide();
   SafeForeGunDiag();
   EnsureExtraBoat();
-  if (!g_cloneCraft) return;
+  bool any = false; for (const BoatDef& d : g_boats) if (d.craft) any = true;
+  if (!any) return;
   SafeGrowRosterPanels();
+  OwnedBoatsLog();
   void* pc = PlayerCraft();
-  int seen = !pc ? 0 : pc == g_cloneCraft ? 1 : pc == g_cloneStock ? 2 : 3;
-  if (seen == 1 || seen == 2) RepointNavManager(seen == 1);          // the nav world follows whichever boat is live
-  SettleCopy(seen);
-  ExtraGrantTick();
-  if (seen == g_cloneLastSeen) return;
-  g_cloneLastSeen = seen;
-  if (seen == 1 && g_cloneNav) {                                       // rebuild the deck blockers from the copy's proxies
+  BoatDef* live = BoatOfCraft(pc);
+  const BoatDef* fam = DonorBoatOf(pc);
+  static DWORD beatAt = 0; if (now - beatAt > 60000) { beatAt = now; Log("extra boat: tick alive (player boat %p: %s)", pc, live ? live->cls.c_str() : fam ? ("stock " + fam->donor).c_str() : "not an extra boat or its donor"); }
+  if (fam) { std::string donor = fam->donor; RepointNav(pc, donor); SettleCopy(pc, donor); }   // the nav world follows whichever boat is live
+  if (pc == g_cloneLastPc) return;
+  g_cloneLastPc = pc;
+  if (live && live->nav) {                                             // rebuild the deck blockers from the copy's proxies
     static void* m_refresh = nullptr; if (!m_refresh) { void* k = FindClass("Core.MeshNav", "NavigationObject"); m_refresh = k ? FindMethod(k, "refreshDynamics", 0) : nullptr; }
-    void* exc = nullptr; if (m_refresh) il2cpp_runtime_invoke(m_refresh, g_cloneNav, nullptr, &exc);
+    void* exc = nullptr; if (m_refresh) il2cpp_runtime_invoke(m_refresh, live->nav, nullptr, &exc);
     DLog("extra boat: NavigationObject.refreshDynamics %s", !m_refresh ? "not found" : exc ? "threw" : "done");
   }
-  static const char* what[] = { "no player boat", "the EXTRA boat", "the stock boat it was copied from", "another boat" };
-  Log("extra boat: the player now sails %s%s", seen == 1 ? (g_extraClass + " (" + what[1] + ")").c_str() : what[seen], EngagementInstance() ? " (in battle)" : "");
+  Log("extra boat: the player now sails %s%s", live ? (live->cls + " (an EXTRA boat" + (live->placeholder ? ", placeholder)" : ")")).c_str() : fam ? ("the stock " + fam->donor).c_str() : pc ? "another boat" : "no player boat",
+      EngagementInstance() ? " (in battle)" : "");
 }
 // The safeguard runs with the extra boat off too: any save owning more boats than the stock reserve panel holds (such as
 // one that owns the extra boat, whose copy then loads as a second PT-109) would loop the same way.
 static void RosterTick() {
   static DWORD next = 0; DWORD now = GetTickCount();
-  if (!g_cloneWanted.empty() || (next && (LONG)(now - next) < 0)) return;      // with the extra boat on, BoatCloneTick does it
+  if (!g_boats.empty() || (next && (LONG)(now - next) < 0)) return;          // with extra boats on, BoatCloneTick does it
   next = now + 2000;
   SafeGrowRosterPanels();
 }
 static void SafeBoatCloneTick() {
   RosterTick();
-  if (g_cloneFaults >= 3 || g_cloneWanted.empty()) return;
+  if (g_cloneFaults >= 3) return;
+  if (g_boats.empty()) {                                               // the load hook still goes in, so a save from a removed pack loads as a placeholder
+    __try { ExtraBoatInstall(); } __except (EXCEPTION_EXECUTE_HANDLER) { g_cloneFaults = 3; Log("extra boat: fault while installing the load hook; off for this session"); }
+    return;
+  }
   __try { BoatCloneTick(); }
   __except (EXCEPTION_EXECUTE_HANDLER) { if (++g_cloneFaults >= 3) Log("extra boat: repeated faults; off for this session"); else Log("extra boat: fault (%d)", g_cloneFaults); }
 }

@@ -1,0 +1,15 @@
+newmtl kd.dragon_green
+Kd 0.160 0.360 0.200
+
+newmtl kd.dragon_belly
+Kd 0.620 0.550 0.300
+
+newmtl kd.dragon_horn
+Kd 0.850 0.800 0.620
+
+newmtl game.Dark_MG_Metal
+Kd 0.300 0.310 0.330
+
+newmtl kd.dragon_eye
+Kd 0.900 0.120 0.060
+

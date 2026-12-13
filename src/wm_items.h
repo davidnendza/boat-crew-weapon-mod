@@ -248,7 +248,12 @@ static std::string PackAsset(const std::string& v, const char* sub) {
 }
 // Every pack file in name order: packs\*.ini, and packs\<folder>\*.ini (one level; folders starting with '.' skipped).
 struct PackFile { std::string label, dir; };                          // label: packs\x.ini or packs\<folder>\x.ini; dir: packs\<folder> or empty
-static std::vector<PackFile> PackFiles() {
+// drops.ini packs_off=: packs switched off in Mod Options (PACKS tab), read once at launch (ReadPacksOff). A pack is
+// its folder name, or a loose file's name ("x.ini"). An off list, so a newly installed pack starts on.
+static std::vector<std::string> g_packsOff;
+static std::string PackName(const PackFile& p) { return (p.dir.empty() ? p.label : p.dir).substr(6); }   // after "packs\"
+static bool PackOff(const std::string& name) { for (const std::string& s : g_packsOff) if (!_stricmp(s.c_str(), name.c_str())) return true; return false; }
+static std::vector<PackFile> PackFiles(bool all = false) {          // all: switched-off packs too (the PACKS tab's list)
   std::vector<PackFile> out; std::string root = g_folder + "\\packs"; CreateDirectoryA(root.c_str(), nullptr);
   auto inis = [&](const std::string& rel) {
     WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA((g_folder + "\\" + rel + "\\*.ini").c_str(), &fd);
@@ -263,6 +268,7 @@ static std::vector<PackFile> PackFiles() {
     FindClose(h);
   }
   std::sort(out.begin(), out.end(), [](const PackFile& a, const PackFile& b) { return _stricmp(a.label.c_str(), b.label.c_str()) < 0; });
+  if (!all) out.erase(std::remove_if(out.begin(), out.end(), [](const PackFile& p) { return PackOff(PackName(p)); }), out.end());
   return out;
 }
 static std::string JoinList(const std::vector<std::string>& v) { std::string s; for (const std::string& x : v) s += (s.empty() ? "" : ",") + x; return s; }

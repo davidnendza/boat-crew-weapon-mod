@@ -1005,6 +1005,10 @@ A content pack is an `.ini` file in `BoatCrewMod\packs`, or a folder there with 
 their own models and an extra sound on each shot (`sound=`). Packs are read after the built-in guns and effects and
 before your `drops.ini`, in file name order.
 Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/CONTENT-PACKS.md).
+A pack can also add a player boat (a test feature, single player only): a copy of one of the stock boats with its own
+look, extra gun slots and size. Two come with the mod, switched on: the PT Gunboat (four extra gun tubs, no side
+torpedo tubes) and the Pirate Brig (a 1.5x brig hull with four broadside guns). How to make one, and what happens
+to your save when you remove it, is in [docs/BOAT-PACKS.md](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/BOAT-PACKS.md).
 
 - An `[affix]` or `[unique]` with the same `name` as an existing one replaces it, so a pack can rebalance a built-in
   effect or Unique. Uniques you already found take the new effects and text at the next start (their model, sound and
@@ -1013,10 +1017,14 @@ Every key a pack can use, and what it does, is listed in [docs/CONTENT-PACKS.md]
   the pack's, so an effect or Unique you switched off there with `weight=0` stays off. A pack's `[template]` is always
   added.
 - `[drops]` settings in a pack are ignored; they belong in your own `drops.ini`.
-- Removing a pack is safe. Guns you already found keep their stats, except guns built on a gun the pack added: they
+- To switch a pack off without deleting it, use the PACKS tab in Mod Options (the game needs a restart). It is saved
+  as `packs_off=` in `drops.ini`, so it stays off after you update the mod. Switching a pack off works like removing it
+  (below).
+- Removing a gun pack is safe. Guns you already found keep their stats, except guns built on a gun the pack added: they
   fall back to their base gun and keep their rolled effects. A found Unique the pack added keeps its stats; one the
   pack replaced goes back to the built-in version. A gun the pack added leaves the refit list; a boat that had it
   fitted shows a stock gun in that slot until you pick another.
+- Removing a boat pack is not as safe: see [Saves](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/BOAT-PACKS.md#saves).
 - In co-op, both players need the same packs to see each other's pack gun models. A gun's `sound=` is heard only by
   the player who fires it.
 - `BoatCrewMod\weaponmod.log` lists every pack it read, what each added or replaced, and any key or section it did not
@@ -1053,7 +1061,9 @@ BoatCrewMod\packs\dragon-guns\
   sounds\dragon_roar.wav   played on each shot (sound=dragon_roar)
 ```
 
-The full `guns.ini` for it is in [A folder pack example](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/CONTENT-PACKS.md#a-folder-pack-example-a-new-gun-with-its-own-model-and-sound).
+The mod ships a working gun pack to read or try: `BoatCrewMod\packs\.examples\dragon-guns` (the Dragon Cannon, a
+3-inch gun dressed as a dragon that roars on each shot). It is not read there; copy the folder to
+`BoatCrewMod\packs\dragon-guns` to use it. Its full `guns.ini` is explained in [A folder pack example](https://github.com/davidnendza/boat-crew-weapon-mod/blob/main/docs/CONTENT-PACKS.md#a-folder-pack-example-a-new-gun-with-its-own-model-and-sound).
 
 ## Custom gun models (experimental)
 
