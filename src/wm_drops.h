@@ -191,7 +191,7 @@ static void ReadDropsText(const std::string& text, bool pack) {
       else if (l == "[template]") { g_templates.emplace_back(); sec = 2; }
       else if (l == "[affix]") { g_affixes.emplace_back(); sec = 3; }
       else if (l == "[unique]") { g_uniques.emplace_back(); sec = 4; }
-      else if (l == "[item]") sec = 0;                               // a pack's own guns: read by LoadItems
+      else if (l == "[item]" || l == "[pack]") sec = 0;              // a pack's own guns (read by LoadItems) or its description (the PACKS tab)
       else if (l == "[boat]") {
         if (pack) { g_boats.emplace_back(); g_boats.back().source = g_dropsFile; sec = 5; }
         else { sec = 0; Log("%s: a [boat] block belongs in a pack (BoatCrewMod\\packs); ignored", g_dropsFile.c_str()); }

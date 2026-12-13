@@ -30,6 +30,18 @@ with `#` or `;` are comments.
 `[drops]` settings in a pack are ignored (with a log line); settings belong in your own `drops.ini`. Any other block
 name is logged as unknown and its lines are skipped.
 
+Players switch packs on and off in the PACKS tab of Mod Options. That writes `packs_off=` under `[drops]` in their
+`drops.ini`: a comma list of the packs that are off, each a folder name or a loose file's name
+(`packs_off=big-guns,example.ini`). A pack that is off is not read at all, from the next start. A new pack starts on.
+
+To tell players what your pack does, add a `[pack]` block with a `description=` line to any of its files. The PACKS tab
+shows it on the note card of the pack's row (about 280 characters fit; more `description=` lines are joined):
+
+```ini
+[pack]
+description=Four Bofors variants for the PT boats, with their own models and a heavier shot sound.
+```
+
 A few words used on this page:
 
 - An **edit line** (or effect line) is any line that changes the gun, such as `mul.shotCooldown=1/$r`. See
@@ -711,7 +723,9 @@ fx.set.killAmmo=0.5
 
 ## A folder pack example: a new gun with its own model and sound
 
-A pack that adds one gun, makes found copies of it drop, and adds a Unique built on it. Lay it out like this:
+A pack that adds one gun, makes found copies of it drop, and adds a Unique built on it. The mod ships it, ready to
+try, in `BoatCrewMod\packs\.examples\dragon-guns` (with a `[pack]` description and an `[affix]` too). That copy is
+never read: copy the folder to `BoatCrewMod\packs\dragon-guns` and restart the game to use it. Lay it out like this:
 
 ```
 BoatCrewMod\packs\dragon-guns\

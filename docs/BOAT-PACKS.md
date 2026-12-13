@@ -85,24 +85,25 @@ How lines are read (the same as in every pack):
 - The block header must be exactly `[boat]`. `[Boat]` is logged as an unknown section and its lines are skipped.
 - Spaces around a key or a value are ignored.
 
-## Try an example pack
+## The example packs
 
-The mod's source repository has two example packs in [packs/.examples](../packs/.examples):
+The mod comes with two boat packs, switched on: `BoatCrewMod\packs\pt-gunboat` and `BoatCrewMod\packs\pirate-brig`.
+A copy of each is also kept in `BoatCrewMod\packs\.examples` (in the source repository:
+[packs/.examples](../packs/.examples)) as a template. That folder is never read.
 
 - `pt-gunboat` (id `PT-109B`): a PT-109 with its four side torpedo tubes taken off and four more gun tubs. Each new tub
   stands in a drum from the pack's model, on the stock hull.
 - `pirate-brig` (id `PT-Brig`): a PT-109 under a brig's hull, masts and sails, 1.5 times the size, with four broadside
   gun tubs. The sails are hidden in battle.
 
-The release zip does not include them. Copy them from the repository. If you build the mod from source,
-`install.ps1` copies them to `BoatCrewMod\packs\.examples`.
+Both boats are in the roster from the first start. Check `BoatCrewMod\weaponmod.log` as described in
+[Testing your pack](#testing-your-pack).
 
-To try one:
-
-1. Copy the example's folder into `BoatCrewMod\packs`, for example to `BoatCrewMod\packs\pirate-brig`. Inside
-   `.examples` it is not read.
-2. Start the game. The roster has the new boat.
-3. Check `BoatCrewMod\weaponmod.log` as described in [Testing your pack](#testing-your-pack).
+Don't edit them in place. Unzipping a new release over the game puts the shipped `boat.ini` and models back.
+(`install.ps1` only adds a pack folder that is missing.) To make your own boat, copy one to a new folder name and give
+it a new `id`. To switch an example boat off, use the PACKS tab in Mod Options and restart the game. It stays off
+after you update the mod. Sail another boat first, and read [Saves](#saves): a boat whose pack is off becomes a
+placeholder.
 
 You can use both examples at once: their ids differ. The gunboat's id `PT-109B` is the class the old `drops.ini` test
 keys gave their extra boat, so a save made with those keys keeps its boat. Guns in its added slots come back only
@@ -796,8 +797,9 @@ When you remove a pack:
 - The boat stays in your save. It loads as a plain copy of its donor, titled `<id> (pack missing)`, with the donor's
   look and no added slots. This works in game.
 - Its added slots are not on the boat, but the save keeps their entries (`SLOT~<Name>`). In a test, a placeholder
-  that was not sailed kept them over several saves. Whether sailing or refitting the placeholder drops them is not
-  known.
+  that was not sailed kept them over several saves. Sailing the placeholder drops them (tested): when the pack is on
+  again, the added slots are back with their stock gun, and you fit your guns again. The guns themselves stay in your
+  inventory; only the choice of which slot holds them is lost. The boat's own (stock) slots keep their guns.
 - Its stripped launchers come back, with no saved choice. What the game puts in them is not known.
 - If you put the pack back, the boat comes back with its model, slots and strip. The added slots get their saved guns
   back if the save still has them (not tested).

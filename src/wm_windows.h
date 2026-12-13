@@ -9,9 +9,9 @@
 // mouse. Options that need a restart say 'Game needs a restart to take effect', so it is clear the GAME must restart.
 // The paper, shadow, stamp, card, X, arrows and dot are PNGs in models\ (tools\make_ui_assets.py); each has a flat
 // fallback, so a missing file never breaks a window.
-enum { kTabLoot, kTabArsenal, kTabVisuals, kTabEnemies, kTabCrew, kTabCoop, kOptTabs };
-static const char* kOptTabName[kOptTabs] = { "LOOT", "ARSENAL", "VISUALS", "ENEMIES", "CREW", "CO-OP" };
-static const char* kOptTabWord[kOptTabs] = { "DROPS", "YOUR GUNS", "WHAT YOU SEE", "RARE AND ELITE ENEMIES", "CREW WEAPONS AND LOOKS", "CO-OP  (EVERYONE NEEDS THE SAME VERSION AND SETTINGS)" };
+enum { kTabLoot, kTabArsenal, kTabVisuals, kTabEnemies, kTabCrew, kTabCoop, kTabPacks, kOptTabs };
+static const char* kOptTabName[kOptTabs] = { "LOOT", "ARSENAL", "VISUALS", "ENEMIES", "CREW", "CO-OP", "PACKS" };
+static const char* kOptTabWord[kOptTabs] = { "DROPS", "YOUR GUNS", "WHAT YOU SEE", "RARE AND ELITE ENEMIES", "CREW WEAPONS AND LOOKS", "CO-OP  (EVERYONE NEEDS THE SAME VERSION AND SETTINGS)", "CONTENT PACKS IN BOATCREWMOD\\PACKS" };
 // when: when a change applies, nullptr = at once. kOptRestart marks the restart-only switches (read once at launch).
 static const char *kOptRestart = "game needs a restart", *kOptNewGuns = "for new guns", *kOptLoadout = "from the next loadout";
 static const char* kOptPortrait = "from the next crew portrait";
@@ -22,6 +22,41 @@ static float g_newsScroll = 0;
 static void* m_evDelta = nullptr;
 static int s_optAutoScrap = 0;                                         // auto_scrap as 0 none .. 3 Rare (g_autoScrap + 1)
 static int g_optTab = kTabLoot, g_optHot = -1;                         // the open tab (kept for the session) and the row the note card explains
+// The PACKS tab: one row per pack found at launch (PackFiles(true)); a switch writes drops.ini packs_off= and needs a
+// restart, as packs are read once. A deque: ModOpt rows point at these strings and bools.
+struct PackUnit { std::string name, desc, help; bool on = true, onAtLaunch = true; };
+static std::deque<PackUnit> g_packUnits;
+static void PackSnapshot() {
+  std::vector<PackFile> files = PackFiles(true);
+  for (size_t i = 0; i < files.size(); ) {
+    std::string name = PackName(files[i]), about; bool boat = false, guns = false, uniq = false, fx = false, tmpl = false;
+    for (; i < files.size() && PackName(files[i]) == name; i++) {    // a folder pack's files are next to each other (sorted)
+      std::string t; if (!ReadWholeFile(g_folder + "\\" + files[i].label, t)) continue;
+      boat |= t.find("[boat]") != std::string::npos; guns |= t.find("[item]") != std::string::npos; uniq |= t.find("[unique]") != std::string::npos;
+      fx |= t.find("[affix]") != std::string::npos; tmpl |= t.find("[template]") != std::string::npos;
+      bool inPack = false;                                            // [pack] description= lines: the note card's text
+      for (size_t ls = 0; ls < t.size(); ) {
+        size_t le = t.find('\n', ls); if (le == std::string::npos) le = t.size();
+        std::string l = Trim(t.substr(ls, le - ls)); ls = le + 1;
+        if (!l.empty() && l[0] == '[') inPack = l == "[pack]";
+        else if (inPack && l.compare(0, 12, "description=") == 0) about += (about.empty() ? "" : " ") + Trim(l.substr(12));
+      }
+    }
+    if (about.size() > 280) about = about.substr(0, 277) + "...";  // the note card holds about this much next to the off note
+    PackUnit u; u.name = name; u.on = u.onAtLaunch = !PackOff(name);
+    std::vector<std::string> has;
+    if (boat) has.push_back("a boat"); if (guns) has.push_back("guns"); if (uniq) has.push_back("Uniques"); if (fx) has.push_back("effects"); if (tmpl) has.push_back("loot rules");
+    u.desc = has.empty() ? std::string("Nothing the mod reads") : "Adds " + JoinList(has);
+    for (size_t c = 0; (c = u.desc.find(',', c)) != std::string::npos; c += 2) u.desc.insert(c + 1, " ");
+    if (!about.empty()) u.help = about + "  Off: nothing in it drops, and fitted guns from it go back to stock." + (boat ? " Sail another boat first." : "");
+    else {
+      u.help = "Off: the game skips this pack from its next start, so nothing in it drops. A gun from it that is fitted to a boat goes back to the stock gun; fit it again after you switch the pack back on.";
+      if (boat) u.help += " Its boat shows as '(pack missing)' until the pack is on again. Sail another boat before you switch it off.";
+    }
+    g_packUnits.push_back(u);
+    if (!u.on) Log("packs: %s is switched off (drops.ini packs_off); not read", name.c_str());
+  }
+}
 static std::vector<ModOpt>& ModOpts() {
   static std::vector<ModOpt> v;
   if (!v.empty()) return v;
@@ -147,6 +182,10 @@ static std::vector<ModOpt>& ModOpts() {
       "ON", 'b', 0, 1, 1, 'n', &s_optCoopT, nullptr, nullptr, R, &g_coopTorps },
     { -1, "drops.ini", "debug", "Detailed log (for bug reports)", "", "", "OFF", 'b', 0, 1, 1, 'n', &g_debug },
   };
+  int listed = 0;
+  for (PackUnit& u : g_packUnits)                                      // shortcut: 10 rows is the most a tab holds; more packs need a scroll
+    if (++listed <= 10) v.push_back({ kTabPacks, "drops.ini", "packs_off", u.name.c_str(), u.desc.c_str(), u.help.c_str(), "ON", 'b', 0, 1, 1, 'n', &u.on, nullptr, nullptr, R, &u.onAtLaunch });
+  if (listed > 10) Log("options: %d packs, the PACKS tab lists the first 10 (switch the others in drops.ini packs_off=)", listed);
   return v;
 }
 // Sets key=value in [section] of a BoatCrewMod ini file: the key's line is replaced, or added under the section header.
@@ -183,7 +222,8 @@ static std::string OptValueText(const ModOpt& o) {
 }
 static void OptChange(const ModOpt& o, int dir) {                      // dir: -1, +1, or 0 = toggle
   std::string val; char b[48];
-  if (o.kind == 'b') { *o.b = !*o.b; val = *o.b ? "1" : "0"; }
+  if (o.tab == kTabPacks) { std::vector<std::string> off; *o.b = !*o.b; for (const PackUnit& u : g_packUnits) if (!u.on) off.push_back(u.name); val = JoinList(off); }
+  else if (o.kind == 'b') { *o.b = !*o.b; val = *o.b ? "1" : "0"; }
   else if (o.kind == 'i') {
     int x = *o.i + dir * (int)o.step; if (x < o.lo) x = (int)o.lo; if (x > o.hi) x = (int)o.hi; *o.i = x; val = std::to_string(x);
     if (o.i == &s_optAutoScrap) { g_autoScrap = x - 1; val = kAutoScrapNames[x]; }   // the file keeps the name
@@ -307,7 +347,7 @@ static void OptionsWindow(int type, Vec2 mouse) {
       Text({ row.x + 6, row.y, 30, rowH }, std::to_string(tab + 1) + "." + std::to_string(n), 12, kMutedHex);
       bool restart = o.when == kOptRestart, changed = restart && OptPending(o);
       Text({ row.x + 44, cy - 22, colW - 44 - 170, 26 }, o.label, 15, kInkHex);
-      Text({ row.x + 44, cy + 1, colW - 44 - 170, 18 }, restart ? (changed ? "Changed: game needs a restart to take effect" : "Game needs a restart to take effect") : o.desc,
+      Text({ row.x + 44, cy + 1, colW - 44 - 170, 18 }, restart ? (changed ? "Changed: game needs a restart to take effect" : tab == kTabPacks ? o.desc : "Game needs a restart to take effect") : o.desc,
            11, changed ? kRedHex : kMutedHex, kLeft, changed);
     }
     if (o.kind == 'b') {                                               // [X] ON  [ ] OFF; clicking the marked one does nothing
@@ -334,6 +374,7 @@ static void OptionsWindow(int type, Vec2 mouse) {
     }
     y += rowH;
   }
+  if (type == 7 && !n && tab == kTabPacks) Text({ colX, top + 30, colW, 40 }, "No packs found in BoatCrewMod\\packs.", 13, kMutedHex);
   if (type == 7 && g_optHot >= 0) NoteCard(opts[g_optHot], S.x + S.w - 52 - 250 - 6, top - 14);
   // footer: where the tab's options are filed, pending restarts, the debug log switch, WHAT'S NEW and DONE
   float fy = S.y + S.h - 58;

@@ -231,6 +231,16 @@ static void ReadDebugFlag() {                                        // drops.in
   while (df && fgets(dl, sizeof dl, df)) { std::string t = Trim(dl); if (t.compare(0, 6, "debug=") == 0) g_debug = atoi(t.c_str() + 6) != 0; }
   if (df) fclose(df);
 }
+static void ReadPacksOff() {                                         // drops.ini packs_off=, before packs are read (a whole-file read: the list can be long)
+  std::string text; if (!ReadWholeFile(g_folder + "\\drops.ini", text)) return;
+  for (size_t ls = 0; ls < text.size(); ) {
+    size_t le = text.find('\n', ls); if (le == std::string::npos) le = text.size();
+    std::string l = Trim(text.substr(ls, le - ls)); ls = le + 1;
+    if (l.compare(0, 10, "packs_off=") != 0) continue;
+    g_packsOff.clear();                                               // shortcut: a pack whose name has a comma cannot be switched off; rename it if one ever needs to
+    for (size_t a = 10; a <= l.size(); ) { size_t c = l.find(',', a); if (c == std::string::npos) c = l.size(); std::string n = Trim(l.substr(a, c - a)); if (!n.empty()) g_packsOff.push_back(n); a = c + 1; }
+  }
+}
 
 // The main thread is suspended only while its registers and the top 64 KB of its stack are copied: no lock is taken
 // then (GetThreadContext, VirtualQuery and memcpy only), so a sample can never hang the game. The copy is read after
@@ -478,7 +488,9 @@ static DWORD WINAPI InitThread(LPVOID) {
   g_log = fopen(path, "a");
   g_folder = folder;
   ReadDebugFlag();                                                     // first, so loading is logged in detail too
+  ReadPacksOff();
   Log("---- BoatCrewWeaponMod %s pid=%lu%s", kModVersion, GetCurrentProcessId(), g_debug ? " (debug logging on)" : "");
+  PackSnapshot();                                                       // the PACKS tab's list, and which packs are off
   g_folder = folder;
   LoadItems(folder);
   LoadDrops();

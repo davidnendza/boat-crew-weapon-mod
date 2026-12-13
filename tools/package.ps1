@@ -1,5 +1,5 @@
 # Builds the release folder and zip: release\BoatCrewWeaponMod-<version>\ and its .zip, from out\version.dll (run
-# build.bat first), README.md, LICENSE, models\ and sounds\ (no source since 0.9.6). The version is kModVersion in weaponmod.cpp;
+# build.bat first), README.md, LICENSE, models\, sounds\ and the example packs (.examples; the boats also active) (no source since 0.9.6). The version is kModVersion in weaponmod.cpp;
 # a "-dev" version is refused unless -Dev is given. Run from anywhere: powershell -File tools\package.ps1
 param([switch]$Dev)
 $ErrorActionPreference = "Stop"
@@ -28,13 +28,17 @@ $out = Join-Path $root "release\$name"
 $zip = "$out.zip"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 if (Test-Path $zip) { Remove-Item $zip -Force }
-New-Item -ItemType Directory -Force (Join-Path $out "BoatCrewMod\models"), (Join-Path $out "BoatCrewMod\sounds") | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $out "BoatCrewMod\models"), (Join-Path $out "BoatCrewMod\sounds"), (Join-Path $out "BoatCrewMod\packs") | Out-Null
 
 Copy-Item $dll $out
 Copy-Item (Join-Path $root "README.md") $out
 Copy-Item $license (Join-Path $out "LICENSE")
 Copy-Item (Join-Path $root "models\*") (Join-Path $out "BoatCrewMod\models")
 Copy-Item (Join-Path $root "sounds\*") (Join-Path $out "BoatCrewMod\sounds") -Recurse
+Copy-Item (Join-Path $root "packs\.examples") (Join-Path $out "BoatCrewMod\packs\.examples") -Recurse  # templates, never read
+# the example boats (a folder with a boat.ini) also ship active; the example gun pack stays a template only
+Get-ChildItem (Join-Path $root "packs\.examples") -Directory | Where-Object { Test-Path (Join-Path $_.FullName "boat.ini") } |
+  ForEach-Object { Copy-Item $_.FullName (Join-Path $out "BoatCrewMod\packs\$($_.Name)") -Recurse }
 
 Compress-Archive -Path (Join-Path $out "*") -DestinationPath $zip
 $files = (Get-ChildItem $out -Recurse -File).Count
